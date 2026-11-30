@@ -18,6 +18,7 @@ Cycles are per block (64 frames, stereo), measured on a unit. The effect limit i
 | veffurator | A saturator, 2x oversampled. Knobs: drive, type (analog, sine, medium, hard, fold, digital), output, mix. With shift held: color, freq, clip, dc. | `punch` | ~54,000 average | [`veffurator.pack`](veffurator.pack) |
 | veffrrrr | A two-stage distortion in serial routing. Knobs: drive, s1, s2, mix. With shift held: four sub-pages (s1, s2, fb, out); shift and a press of the 1st knob steps between them. Mix starts at 15%. | `nitro` | ~61,000-65,000 average; 82,000-86,000 at heavy settings (a cheaper version is in progress) | [`veffrrrr.pack`](veffrrrr.pack) |
 | veffgraindelay | A grain delay in the spirit of Grain Delay: grains read from a stereo delay line, each with its own place and pitch. Knobs: pitch, spray, feedback, mix. With shift held: delay (note or ms), freq, random, spread, reverse. Starts as an octave-up shimmer on the eighth note. | `delay` | ~23,000-26,000 average, 34,769 at most in a first session (declared 56,000) | [`veffgraindelay.pack`](veffgraindelay.pack) |
+| veffeq | A four-band EQ: a low shelf, two peaks and a high shelf. Knobs: the four gains (-12..+12 dB). With shift held: the four frequencies; shift and a press of the 2nd or 3rd knob steps that peak's width. | `punch` | ~2,300 average, 14,173 at most (declared 40,000) | [`veffeq.pack`](veffeq.pack) |
 
 Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25).
 
@@ -121,6 +122,25 @@ times feedback.
 - A grain pitched up starts further back, so it never passes the write place: with pitch up the echo comes later than
   the delay. When a long grain at a high pitch would not fit in the line, the grains get shorter (a higher freq).
 - The shortest delay is 2.9 ms (0 ms and 1 ms play as 2.9 ms).
+
+### veffeq
+
+<img src="pictures/veffeq.png" alt="veffeq" width="480">
+
+| | Blue | Ochre | Grey | Red |
+| --- | --- | --- | --- | --- |
+| Knobs | LOW gain (a shelf) | MID1 gain (a peak) | MID2 gain (a peak) | HIGH gain (a shelf) |
+| Shift held | LOW freq (20..630 Hz) | MID1 freq (80 Hz..2.5 kHz) | MID2 freq (320 Hz..10 kHz) | HIGH freq (630 Hz..20 kHz) |
+
+- Every gain is -12..+12 dB, 0 dB at the middle. A press of a knob sets that band to 0 dB.
+- With shift, a press of the 1st or 4th knob puts the shelf's frequency back; a press of the 2nd or 3rd steps that
+  peak's width (Q 0.4, 0.7, 1.0, 2.0, 4.0). The shift page shows the width in the label.
+- The page draws the EQ's curve over 20 Hz..20 kHz, pink between 0 dB and the curve, with a ring on each band.
+- The sound: four RBJ biquads in series, stereo, in fixed point. The filter loop is Blackfin assembly: the five
+  products of a frame go into the two accumulators, about 20 instructions a frame and band. A band at 0 dB is not
+  run, and the coefficients are made again only when a band changes. The pack logs its own cost every 4096 blocks.
+- `veffeq_dsp.h` builds on a computer too (`OP1F_HOST`): there the coefficients matched float RBJ within 0.05 dB over
+  the whole range, and a sine through a +12 dB peak came out at +12.00 dB.
 
 ## Engine: veffgranular
 

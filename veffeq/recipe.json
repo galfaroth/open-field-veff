@@ -1,0 +1,90 @@
+{
+  "about": "veffeq: a four-band EQ in the unit's own lists of effects (sounds and master) and on fx train's wagons. Knobs: the gains of LOW (a shelf), MID1 and MID2 (peaks) and HIGH (a shelf), -12 .. +12 dB; with shift held, the bands' frequencies (LOW 20..630 Hz, MID1 80 Hz..2.5 kHz, MID2 320 Hz..10 kHz, HIGH 630 Hz..20 kHz); shift and a press of the 2nd or 3rd knob steps that peak's width. Page: the common Veff page, the EQ's curve over 20 Hz..20 kHz with a ring on each band. Stands on punch; changes no place of the firmware; needs the base.",
+  "name": "veffeq",
+  "version": 2,
+  "interface": 1,
+  "build": "veff_veffeq",
+  "sources": [
+    "veff/veffeq/veffeq.cpp",
+    "veff/veffeq/veffeq_card.s",
+    "veff/veffeq/veffeq_pictures.s"
+  ],
+  "works_with": [],
+  "serves": [],
+  "exports": [],
+  "pictures": [
+    {
+      "name": "veffeqpage.svg",
+      "file": "veff/veffeq/veffeq.svg.make"
+    }
+  ],
+  "card": {
+    "level": 10,
+    "frame": "veffeq_frame",
+    "pick": null,
+    "pictures": true,
+    "input": "veffeq_input",
+    "folders": [],
+    "asks": [
+      {
+        "kind": "effect",
+        "name": "veffeq",
+        "rides": "punch",
+        "mono": false,
+        "tails": false,
+        "cycles": 40000,
+        "state_bytes": 256,
+        "state_align": 4,
+        "process": "veffeq_process",
+        "reset": "veffeq_reset",
+        "shown": "veffeq_shown",
+        "params": [
+          {
+            "name": "low",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "mid1",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "mid2",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "high",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          }
+        ],
+        "wagons": true
+      },
+      {
+        "kind": "keeps",
+        "name": "veffeq",
+        "changed": "veffeq_changed",
+        "keys": [
+          {
+            "name": "veffeq_set",
+            "files": [
+              "synth",
+              "drum",
+              "master"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "marks": [],
+  "named": true,
+  "sum": true,
+  "path": null
+}
