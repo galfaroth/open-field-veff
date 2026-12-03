@@ -678,7 +678,7 @@ static void rack_paint(void* c, u32 ms, int shift) {
     if (rs.scan && rs.scan < 3u) {
         veffui::Column none[4];
         for (int i = 0; i < 4; ++i) { none[i].label = ""; none[i].value = ""; none[i].frac = -1; }
-        veffui::page(c, "RACK", -1, none, "LISTING", 1);
+        veffui::page(c, "DRUMRACK", -1, none, "LISTING", 1);
         char t[32];
         put(t, put_num(t, 0, rk->files), " FILES");
         veffui::text(c, WX, 70, t, VEFF_GREY, 3, 3);
@@ -713,7 +713,7 @@ static void rack_paint(void* c, u32 ms, int shift) {
         col[2].label = "KEY"; col[2].value = v2; col[2].frac = (int)udiv(k * 1024u, (u32)KEYS - 1u);
         col[3].label = "PRESS"; col[3].value = v3; col[3].frac = 1024;
     }
-    veffui::page(c, "RACK", -1, col, tag[0] ? tag : 0, 1);
+    veffui::page(c, "DRUMRACK", -1, col, tag[0] ? tag : 0, 1);
     if (!rack_up()) { veffui::text(c, WX, 70, "T1 OF THE DRUM SAMPLER ONLY", VEFF_WHITE, 2, 2); return; }
     // the selected key's file
     char name[30];
