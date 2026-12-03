@@ -20,7 +20,9 @@ Cycles are per block (64 frames, stereo), measured on a unit. The effect limit i
 | veffgraindelay | A grain delay in the spirit of Grain Delay: grains read from a stereo delay line, each with its own place and pitch. Knobs: pitch, spray, feedback, mix. With shift held: delay (note or ms), freq, random, spread, reverse. Starts as an octave-up shimmer on the eighth note. | `delay` | ~23,000-26,000 average, 34,769 at most in a first session (declared 56,000) | [`veffgraindelay.pack`](veffgraindelay.pack) |
 | veffeq | A four-band EQ: a low shelf, two peaks and a high shelf. Knobs: the four gains (-12..+12 dB). With shift held: the four frequencies; shift and a press of the 2nd or 3rd knob steps that peak's width. | `punch` | ~2,300 average, 14,173 at most (declared 40,000) | [`veffeq.pack`](veffeq.pack) |
 
-Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25) The same pack holds a second drum engine, **veffdrumrack**: a drum rack that puts a WAV file of your own on each of the 24 keys, picked or at random by category ([below](#drum-engine-veffdrumrack); needs base 47 for two drum engines).
+Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25).
+
+**New: veffdrumrack**, a drum rack in the same `veffchop.pack`: a WAV file of your own on each of the 24 keys, picked by hand or at random by category (kicks, snares, hats, ... and any folder of yours), with dots over the keys as they play ([below](#drum-engine-veffdrumrack); needs base 47 or later).
 
 ## Controls
 
@@ -257,6 +259,8 @@ In EDIT:
 **Tested on a computer** under the address and undefined-behaviour sanitizers: `OPEN_FIELD=<open-field-catalog, base 43 or later> sh veffchop/tests/run_tests.sh <folder>`: exact point conversion for every frame, onsets on synthetic loops with known hits, lazy cuts, equal parts, the mappings, the order of the writes, undo, the refusals, the work a frame, and the page as pictures. `veffchop/tests/build_pack.sh` builds the pack and refuses one that needs a name other than open-field's.
 
 ## Drum engine: veffdrumrack
+
+<img src="pictures/veffdrumrack.png" alt="veffdrumrack" width="480">
 
 A second drum engine in `veffchop.pack` (version 11): each of the 24 keys plays a WAV file you put on the unit, picked by hand or at random from its category. It lives in the same pack as veffchop so that the two share one copy: COPY a key on one page, PASTE it on the other. Two drum engines in one pack need base 47 or later (before it the base takes one drum engine, and veffdrumrack is left aside).
 
