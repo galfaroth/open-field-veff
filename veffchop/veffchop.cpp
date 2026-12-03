@@ -111,7 +111,9 @@ static volatile u32 tapped;                              // v7: taps counted by 
 static volatile u32 drop_down;                           // v6: the place the drop key went down on, 0 none
 static volatile int drop_answer;                         // v6: op1f_sample_drop's answer at the key's up
 static volatile u32 drop_asked;                          // v6: (count << 8) | the place, written after drop_answer
-enum { DROP_KEY = 11 };
+enum { DROP_KEY = 11, RACK_ASK = 2, RACK_MEM_ASK = 3 };
+static int rack_input(const Op1fInput* e);
+static int rack_up();
 enum { DM_NONE = 0, DM_DROPPED = 1, DM_REFUSED = 2 };
 static u32 drop_message, drop_message_at;                // the frame's own
 static int drop_reason;
@@ -131,7 +133,9 @@ extern "C" void veffchop_shown(unsigned where, unsigned how) { shown_where = whe
 enum { KEYBOARD_LO = 13, KEYBOARD_HI = 53, SHIFT_KEY = 38, LAZY_KEY = 39 };   // v7: 39, the lowest F: drum key 1
 extern "C" int veffchop_input(const Op1fInput* e) OP1F_NAMED("veffchop_input");
 extern "C" int veffchop_input(const Op1fInput* e) {
-    if (e->bytes < 36u || !e->mine || !page_up()) return 0;
+    if (e->bytes < 36u || !e->mine) return 0;
+    if (rack_up()) return rack_input(e);                 // v11: the drum rack's page
+    if (!page_up()) return 0;
     if (e->what != (u32)OP1F_TURN && e->key == (u32)SHIFT_KEY) {    // v3: shift tracked by its own down and up
         if (e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) shift_held = 1;
         else if (e->what == (u32)OP1F_UP) shift_held = 0;
@@ -1016,6 +1020,8 @@ static void drop_frame(u32 ms) {
     }
 }
 
+#include "veffrack.h"
+
 // ---------------------------------------------------------------- the frame
 extern "C" void veffchop_frame(const Op1fFrame* now) OP1F_NAMED("veffchop_frame");
 extern "C" void veffchop_frame(const Op1fFrame* now) {
@@ -1028,6 +1034,8 @@ extern "C" void veffchop_frame(const Op1fFrame* now) {
         return;                                          // nothing else in the first frame
     }
     if (!st.stood && op1f_page_stand_in(&op1f_card_veffchop, ASK, 0)) st.stood = 1;
+    static u32 rack_stood;
+    if (!rack_stood && op1f_page_stand_in(&op1f_card_veffchop, RACK_ASK, 0)) rack_stood = 1;   // v11
     if (!analysis) {                                                                // v9: the memory first
         char* m = (char*)op1f_memory(&op1f_card_veffchop, (unsigned)CLIP_ASK);
         if (!m) {
@@ -1108,7 +1116,9 @@ extern "C" void veffchop_frame(const Op1fFrame* now) {
             op1f_log(3, LOG_FILE, 9, "veffchop: keyboard key %u struck, taken as drum key %d (0: none)", n, k + 1);
         }
     }
+    rack_frame(now);                                     // v11
     if (now->page != &op1f_card_veffchop || !now->canvas) return;
+    if (rack_up()) { rack_paint(now->canvas, now->ms, now->shift != 0); return; }
     paint(now->canvas, now->ms, now->shift != 0);
 }
 

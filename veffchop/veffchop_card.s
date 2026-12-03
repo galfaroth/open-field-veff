@@ -31,7 +31,7 @@ op1f_card_veffchop_drum_engine:
 .global op1f_card_veffchop
 .type op1f_card_veffchop, STT_OBJECT
 op1f_card_veffchop:
-    .long 0x44524143, 64, 10, 10
+    .long 0x44524143, 64, 10, 11
     .ascii "veffchop"
     .fill 8, 1, 0
     .long veffchop_frame
@@ -39,9 +39,9 @@ op1f_card_veffchop:
     .long 0
     .long veffchop_input
     .long op1f_card_veffchop_folders
-    .long 1
+    .long 8
     .long op1f_card_veffchop_asks
-    .long 2
+    .long 4
 .size op1f_card_veffchop, .-op1f_card_veffchop
 .global op1f_card_veffchop_folders
 .type op1f_card_veffchop_folders, STT_OBJECT
@@ -51,12 +51,49 @@ op1f_card_veffchop_folders:
     .ascii "veffchop"
     .fill 8, 1, 0
     .long 0
+    .ascii "kicks"
+    .fill 11, 1, 0
+    .ascii "veffrack-kicks"
+    .fill 2, 1, 0
+    .long 1
+    .ascii "snares"
+    .fill 10, 1, 0
+    .ascii "veffrack-snares"
+    .fill 1, 1, 0
+    .long 1
+    .ascii "hats"
+    .fill 12, 1, 0
+    .ascii "veffrack-hats"
+    .fill 3, 1, 0
+    .long 1
+    .ascii "claps"
+    .fill 11, 1, 0
+    .ascii "veffrack-claps"
+    .fill 2, 1, 0
+    .long 1
+    .ascii "percs"
+    .fill 11, 1, 0
+    .ascii "veffrack-percs"
+    .fill 2, 1, 0
+    .long 1
+    .ascii "toms"
+    .fill 12, 1, 0
+    .ascii "veffrack-toms"
+    .fill 3, 1, 0
+    .long 1
+    .ascii "fxhits"
+    .fill 10, 1, 0
+    .ascii "veffrack-fxhits"
+    .fill 1, 1, 0
+    .long 1
 .size op1f_card_veffchop_folders, .-op1f_card_veffchop_folders
 .global op1f_card_veffchop_asks
 .type op1f_card_veffchop_asks, STT_OBJECT
 op1f_card_veffchop_asks:
     .long 12, 28, op1f_card_veffchop_ask_0
     .long 4, 36, op1f_card_veffchop_ask_1
+    .long 12, 28, op1f_card_veffchop_ask_2
+    .long 4, 36, op1f_card_veffchop_ask_3
 .size op1f_card_veffchop_asks, .-op1f_card_veffchop_asks
 .global op1f_card_veffchop_ask_0
 .type op1f_card_veffchop_ask_0, STT_OBJECT
@@ -78,3 +115,23 @@ op1f_card_veffchop_ask_1:
     .long 1821344
     .long 4
 .size op1f_card_veffchop_ask_1, .-op1f_card_veffchop_ask_1
+.global op1f_card_veffchop_ask_2
+.type op1f_card_veffchop_ask_2, STT_OBJECT
+op1f_card_veffchop_ask_2:
+    .long 28
+    .ascii "veffdrumrack"
+    .fill 4, 1, 0
+    .long 0
+    .long veffrack_shown
+.size op1f_card_veffchop_ask_2, .-op1f_card_veffchop_ask_2
+.global op1f_card_veffchop_ask_3
+.type op1f_card_veffchop_ask_3, STT_OBJECT
+op1f_card_veffchop_ask_3:
+    .long 36
+    .ascii "rack"
+    .fill 12, 1, 0
+    .long 0
+    .long 0
+    .long 4194304
+    .long 4
+.size op1f_card_veffchop_ask_3, .-op1f_card_veffchop_ask_3

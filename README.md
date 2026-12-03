@@ -20,7 +20,7 @@ Cycles are per block (64 frames, stereo), measured on a unit. The effect limit i
 | veffgraindelay | A grain delay in the spirit of Grain Delay: grains read from a stereo delay line, each with its own place and pitch. Knobs: pitch, spray, feedback, mix. With shift held: delay (note or ms), freq, random, spread, reverse. Starts as an octave-up shimmer on the eighth note. | `delay` | ~23,000-26,000 average, 34,769 at most in a first session (declared 56,000) | [`veffgraindelay.pack`](veffgraindelay.pack) |
 | veffeq | A four-band EQ: a low shelf, two peaks and a high shelf. Knobs: the four gains (-12..+12 dB). With shift held: the four frequencies; shift and a press of the 2nd or 3rd knob steps that peak's width. | `punch` | ~2,300 average, 14,173 at most (declared 40,000) | [`veffeq.pack`](veffeq.pack) |
 
-Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25).
+Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25) The same pack holds a second drum engine, **veffdrumrack**: a drum rack that puts a WAV file of your own on each of the 24 keys, picked or at random by category ([below](#drum-engine-veffdrumrack); needs base 47 for two drum engines).
 
 ## Controls
 
@@ -255,6 +255,32 @@ In EDIT:
 **What was tried on a unit** (one unit, OS 1.7.3, a test build of the drum engine's base): picking it, the page, the three modes, applying, EDIT, copy and paste, a drop and undo. Not known yet: whether a pasted sound past the length the kit was loaded with survives a save and a restart, and whether a stock save of the kit keeps the new points. Where the kit's points lie was read with `veffdrumprobe` (`veffdrumprobe/FINDINGS.md`).
 
 **Tested on a computer** under the address and undefined-behaviour sanitizers: `OPEN_FIELD=<open-field-catalog, base 43 or later> sh veffchop/tests/run_tests.sh <folder>`: exact point conversion for every frame, onsets on synthetic loops with known hits, lazy cuts, equal parts, the mappings, the order of the writes, undo, the refusals, the work a frame, and the page as pictures. `veffchop/tests/build_pack.sh` builds the pack and refuses one that needs a name other than open-field's.
+
+## Drum engine: veffdrumrack
+
+A second drum engine in `veffchop.pack` (version 11): each of the 24 keys plays a WAV file you put on the unit, picked by hand or at random from its category. It lives in the same pack as veffchop so that the two share one copy: COPY a key on one page, PASTE it on the other. Two drum engines in one pack need base 47 or later (before it the base takes one drum engine, and veffdrumrack is left aside).
+
+**Where the samples go.** Two ways, both read together:
+
+- **The disk mode** (the COM key, as for any pack's folder): seven folders, `kicks`, `snares`, `hats`, `claps`, `percs`, `toms` and `fxhits`, one level of `.wav` files each, at most 64 a folder.
+- **The bootloader's drive mode** (hold COM while switching on, then 3, then 2), for more: `user/pf/veffrack/<CATEGORY>/...`, any number of categories (32 in all), subfolders to any depth (6 levels). A category of the name of a disk-mode folder, with or without an `s` (`KICK`, `kicks`), is one category with it; any other is a category of its own (`CRASH`, `LOOPS`, ...). Folders whose names begin with `.` or `_` (a DAW's `_wfCache`) are left out. These are read with the firmware's own folder and file calls of OS 1.7.3, by address.
+
+`veffchop/tools/rack_upload.py` copies a folder of yours (one subfolder a category) over USB with open-field's helper: `--mode mtp` picks `--per` files a category at random into the disk-mode folders (subfolders go into the file's name), `--mode drive` copies the whole tree. `--local-only` takes only the files already on the computer (a cloud folder: no download). Run `~/Desktop/open-field/stop-ptpcamerad.sh`, or anything that keeps macOS's ptpcamerad off the unit, while it copies.
+
+**How to start.** On a drum sound that plays the drum sampler, shift and T1 and pick `veffdrumrack`. The page lists the files (`LISTING`), then shows the 24 keys, each with its category's first letter, the selected key in pink and its file above. A dot over a key shows what sounds now, a bigger pink one where a key just began: the keyboard, the sequencer, anything that plays the kit.
+
+| Knob | Turn | Press | Shift and press |
+| --- | --- | --- | --- |
+| Blue | the selected key's category | a random file of it on the key | COPY the key's sound |
+| Ochre | the file in the category (it loads once the knob rests; strike the key to hear it) | | PASTE the copy onto the key |
+| Grey | the selected key (striking a key selects it too) | | list the folders again |
+| Red | | RANDOMIZE: every key a random file of its own category | the default layout of categories |
+
+`ANY`, the last category, is every file of the categories only the drive mode's tree has (crashes, fills, loops, ...): a key on `ANY` takes a file of any of them. The default layout: kicks, snares, claps, hats, percs and toms over keys 1 to 20, `fxhits` on 21 and 22, `ANY` on 23 and 24.
+
+**What it does to the kit.** The drum sound's sample is cut into 24 equal parts, 0.83 s a key in a stereo kit; a key's file is decoded into its part (PCM 8, 16, 24 or 32 bit, or 32-bit float, any channels and rate, taken to 44.1 kHz), cut with a short fade where longer, and the key's start and end are set to it. After a load the unit is asked to keep the sample (as after veffchop's paste), at the next knob turn or press on the page. The assignment (each key's category and file) is kept in the pack's private folder, `rack.txt`. Keys with no file go on playing what the kit had there.
+
+**What was tried on a unit** (one unit, OS 1.7.3, base 49): the disk-mode folders and the drive mode's tree, picking files and RANDOMIZE. In the emulator [op1emu](https://github.com/atticusmas/op1emu): `ANY`, the dots, copy and paste between keys, 8-, 16- and 24-bit, 48 kHz and float files, and the merge of a tree's category with a disk-mode folder.
 
 ## Thumbnails
 

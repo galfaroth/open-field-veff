@@ -70,6 +70,15 @@ extern "C" void op1f_log(int, const char*, int, const char* fmt, ...) {
 }
 extern "C" const Op1fCard op1f_card_veffchop = {};
 extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 1; }
+void* host_dir_open(const char*) { return nullptr; }
+void* host_dir_next(void*) { return nullptr; }
+int host_dir_close(void*) { return 0; }
+int host_fopen(const char*, const char*) { return -1; }
+int host_fread(void*, int, int, int) { return 0; }
+void host_fclose(int) {}
+extern "C" int op1f_list(const Op1fCard*, unsigned, char*, unsigned) { return 0; }
+extern "C" int op1f_read(const Op1fCard*, unsigned, const char*, void*, unsigned) { return OP1F_NO_FILE; }
+extern "C" int op1f_write(const Op1fCard*, unsigned, const char*, const void*, unsigned b) { return (int)b; }
 // v6: the base's sample helpers, stood in. get: the stood-in object's sample (its channels from the stereo byte, 0 or 1
 // as the base hands it), `dropped` and `done` as the test sets them. drop: the answer the test sets, the place noted.
 static u32 mock_dropped = 0, mock_done = 0, drop_calls = 0, drop_place_seen = 0;
