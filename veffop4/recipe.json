@@ -1,0 +1,155 @@
+{
+  "about": "veffop-4: a four-operator FM synth engine after Ableton's Operator, in the unit's engine list (shift and T1 on a synth sound). Four oscillators (sine, 4- and 8-bit sine, additive saws and squares of 3 to 64 harmonics, digital saw, square and triangle, triangle, looped and white noise; coarse and fine ratio or a fixed frequency; level, feedback, velocity, key), each with its own envelope (attack, decay, sustain, release, initial, peak, loop none, loop, beat, sync, trigger; phase). Eleven algorithms. A filter (low, high, band, notch; 12 or 24 dB) with drive, its own envelope, key, velocity and LFO. An LFO (sine, square, triangle, saws, sample and hold, noise; free or tempo synced) to pitch, the filter and the oscillators' levels. A pitch envelope, transpose, fine. One page in thirteen sections, T1 steps through them: on MAIN the knobs are the unit's eight values (algorithm, FM, cutoff, resonance; with shift: time, tone, volume, patch), on the others the pack's 96. Twelve patches. Pink Veff page. Changes no place of the firmware; needs the base.",
+  "name": "veffop4",
+  "version": 1,
+  "interface": 1,
+  "build": "veff_veffop4",
+  "sources": [
+    "veff/veffop4/veffop4.cpp",
+    "veff/veffop4/veffop4_card.s"
+  ],
+  "works_with": [],
+  "serves": [],
+  "exports": [],
+  "pictures": [],
+  "card": {
+    "level": 10,
+    "frame": "veffop4_frame",
+    "pick": null,
+    "pictures": false,
+    "input": "veffop4_input",
+    "folders": [
+      {}
+    ],
+    "asks": [
+      {
+        "kind": "engine",
+        "name": "veffop-4",
+        "stereo": false,
+        "cycles": 40000,
+        "voice_bytes": 0,
+        "voice_align": 4,
+        "render": "veffop4_render",
+        "reset": null,
+        "shown": "veffop4_shown",
+        "params": [
+          {
+            "name": "algo",
+            "low": 0,
+            "high": 10,
+            "start": 4
+          },
+          {
+            "name": "fm",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "cutoff",
+            "low": 0,
+            "high": 127,
+            "start": 120
+          },
+          {
+            "name": "res",
+            "low": 0,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "time",
+            "low": -100,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "tone",
+            "low": 0,
+            "high": 100,
+            "start": 100
+          },
+          {
+            "name": "volume",
+            "low": 0,
+            "high": 100,
+            "start": 80
+          },
+          {
+            "name": "patch",
+            "low": 0,
+            "high": 11,
+            "start": 1
+          }
+        ],
+        "sounds": [
+          {
+            "name": "init",
+            "file": "init.json"
+          },
+          {
+            "name": "e piano",
+            "file": "e_piano.json"
+          },
+          {
+            "name": "bell",
+            "file": "bell.json"
+          },
+          {
+            "name": "bass",
+            "file": "bass.json"
+          },
+          {
+            "name": "brass",
+            "file": "brass.json"
+          },
+          {
+            "name": "pad",
+            "file": "pad.json"
+          },
+          {
+            "name": "pluck",
+            "file": "pluck.json"
+          },
+          {
+            "name": "metal",
+            "file": "metal.json"
+          },
+          {
+            "name": "organ",
+            "file": "organ.json"
+          },
+          {
+            "name": "growl",
+            "file": "growl.json"
+          },
+          {
+            "name": "kick",
+            "file": "kick.json"
+          },
+          {
+            "name": "lead",
+            "file": "lead.json"
+          }
+        ]
+      },
+      {
+        "kind": "keeps",
+        "name": "veffop4",
+        "changed": "veffop4_changed",
+        "keys": [
+          {
+            "name": "veffop4",
+            "files": [
+              "synth"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "marks": [],
+  "named": true,
+  "sum": true,
+  "path": null
+}

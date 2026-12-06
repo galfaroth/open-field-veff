@@ -1,0 +1,90 @@
+{
+  "about": "vefftransient: a transient shaper (a port of the OP-XY's Transient by Veff) in the unit's own lists of effects (sounds and master) and on fx train's wagons. Knobs: attack (-100..+100 %), sustain (-100..+100 %), drive, output (0..200 %); with shift held: response (fast, medium, slow) and clip (off, soft, hard). Page: the common Veff page, a drum hit's envelope before and after the shaper. Stands on punch; changes no place of the firmware; needs the base.",
+  "name": "vefftransient",
+  "version": 1,
+  "interface": 1,
+  "build": "veff_vefftransient",
+  "sources": [
+    "veff/vefftransient/vefftransient.cpp",
+    "veff/vefftransient/vefftransient_card.s",
+    "veff/vefftransient/vefftransient_pictures.s"
+  ],
+  "works_with": [],
+  "serves": [],
+  "exports": [],
+  "pictures": [
+    {
+      "name": "vefftransientpage.svg",
+      "file": "veff/vefftransient/vefftransient.svg.make"
+    }
+  ],
+  "card": {
+    "level": 10,
+    "frame": "vefftransient_frame",
+    "pick": null,
+    "pictures": true,
+    "input": "vefftransient_input",
+    "folders": [],
+    "asks": [
+      {
+        "kind": "effect",
+        "name": "vefftransient",
+        "rides": "punch",
+        "mono": false,
+        "tails": false,
+        "cycles": 40000,
+        "state_bytes": 64,
+        "state_align": 4,
+        "process": "vefftransient_process",
+        "reset": "vefftransient_reset",
+        "shown": "vefftransient_shown",
+        "params": [
+          {
+            "name": "attack",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "sustain",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          },
+          {
+            "name": "drive",
+            "low": 0,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "output",
+            "low": 0,
+            "high": 100,
+            "start": 50
+          }
+        ],
+        "wagons": true
+      },
+      {
+        "kind": "keeps",
+        "name": "vefftransient",
+        "changed": "vefftransient_changed",
+        "keys": [
+          {
+            "name": "vefftransient_set",
+            "files": [
+              "synth",
+              "drum",
+              "master"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "marks": [],
+  "named": true,
+  "sum": true,
+  "path": null
+}

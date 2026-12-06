@@ -1,0 +1,90 @@
+{
+  "about": "veffsmear: a spectral smear (a port of the OP-XY's Spectral Smear by Veff: a 128-point short-time process, Hann window, 64-sample hop) in the unit's own lists of effects (sounds and master) and on fx train's wagons. Knobs: smear (spectral memory), spread (neighbour-bin diffusion), tone (a darkening tilt), level (the wet); with shift held: dry (the input, as late as the wet, for the OP-XY send's dry path). 128 samples of latency. Page: the common Veff page, smeared spectral bars. Stands on punch; changes no place of the firmware; needs the base.",
+  "name": "veffsmear",
+  "version": 1,
+  "interface": 1,
+  "build": "veff_veffsmear",
+  "sources": [
+    "veff/veffsmear/veffsmear.cpp",
+    "veff/veffsmear/veffsmear_card.s",
+    "veff/veffsmear/veffsmear_pictures.s"
+  ],
+  "works_with": [],
+  "serves": [],
+  "exports": [],
+  "pictures": [
+    {
+      "name": "veffsmearpage.svg",
+      "file": "veff/veffsmear/veffsmear.svg.make"
+    }
+  ],
+  "card": {
+    "level": 10,
+    "frame": "veffsmear_frame",
+    "pick": null,
+    "pictures": true,
+    "input": "veffsmear_input",
+    "folders": [],
+    "asks": [
+      {
+        "kind": "effect",
+        "name": "veffsmear",
+        "rides": "punch",
+        "mono": false,
+        "tails": false,
+        "cycles": 24000,
+        "state_bytes": 4096,
+        "state_align": 4,
+        "process": "veffsmear_process",
+        "reset": "veffsmear_reset",
+        "shown": "veffsmear_shown",
+        "params": [
+          {
+            "name": "smear",
+            "low": 0,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "spread",
+            "low": 0,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "tone",
+            "low": 0,
+            "high": 100,
+            "start": 0
+          },
+          {
+            "name": "level",
+            "low": 0,
+            "high": 100,
+            "start": 100
+          }
+        ],
+        "wagons": true
+      },
+      {
+        "kind": "keeps",
+        "name": "veffsmear",
+        "changed": "veffsmear_changed",
+        "keys": [
+          {
+            "name": "veffsmear_set",
+            "files": [
+              "synth",
+              "drum",
+              "master"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "marks": [],
+  "named": true,
+  "sum": true,
+  "path": null
+}

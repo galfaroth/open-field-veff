@@ -19,8 +19,10 @@ Cycles are per block (64 frames, stereo), measured on a unit. The effect limit i
 | veffrrrr | A two-stage distortion in serial routing. Knobs: drive, s1, s2, mix. With shift held: four sub-pages (s1, s2, fb, out); shift and a press of the 1st knob steps between them. Mix starts at 15%. | `nitro` | ~61,000-65,000 average; 82,000-86,000 at heavy settings (a cheaper version is in progress) | [`veffrrrr.pack`](veffrrrr.pack) |
 | veffgraindelay | A grain delay in the spirit of Grain Delay: grains read from a stereo delay line, each with its own place and pitch. Knobs: pitch, spray, feedback, mix. With shift held: delay (note or ms), freq, random, spread, reverse. Starts as an octave-up shimmer on the eighth note. | `delay` | ~23,000-26,000 average, 34,769 at most in a first session (declared 56,000) | [`veffgraindelay.pack`](veffgraindelay.pack) |
 | veffeq | A four-band EQ: a low shelf, two peaks and a high shelf. Knobs: the four gains (-12..+12 dB). With shift held: the four frequencies; shift and a press of the 2nd or 3rd knob steps that peak's width. | `punch` | ~2,300 average, 14,173 at most (declared 40,000) | [`veffeq.pack`](veffeq.pack) |
+| veffsmear | A spectral smear, ported from the OP-XY's Spectral Smear: a 128-point short-time process (Hann window, 64-sample hop) that holds and blurs the spectrum. Knobs: smear (spectral memory), spread (neighbour-bin diffusion), tone (a darkening tilt), level (the wet). With shift held: dry. 128 samples of latency. | `punch` | ~10,700-12,600 average, 16,708 at most in the emulator (declared 24,000) | [`veffsmear.pack`](veffsmear.pack) |
+| vefftransient | A transient shaper, ported from the OP-XY's Transient. Knobs: attack (-100..+100 %), sustain (-100..+100 %), drive, output (0..200 %). With shift held: response (fast, medium, slow), clip (off, soft, hard). | `punch` | ~10,100-10,300 average, 23,715 at most in the emulator (declared 40,000) | [`vefftransient.pack`](vefftransient.pack) |
 
-Two engines too: **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25).
+Three engines too: **veff op-4**, a four-operator FM synth in the spirit of Operator ([below](#engine-veff-op-4), [`veffop4.pack`](veffop4.pack)), **veffgranular**, a granular sample synth in the synth's list of engines ([below](#engine-veffgranular), [`veffgranular.pack`](veffgranular.pack)), and **veffchop**, a drum engine that chops the drum sampler's sample into the 24 keys ([below](#drum-engine-veffchop), [`veffchop.pack`](veffchop.pack); needs open-field 0.25).
 
 **New: veffdrumrack**, a drum rack in the same `veffchop.pack`: a WAV file of your own on each of the 24 keys, picked by hand or at random by category (kicks, snares, hats, ... and any folder of yours), with dots over the keys as they play ([below](#drum-engine-veffdrumrack); needs base 47 or later).
 
@@ -143,6 +145,22 @@ times feedback.
   run, and the coefficients are made again only when a band changes. The pack logs its own cost every 4096 blocks.
 - `veffeq_dsp.h` builds on a computer too (`OP1F_HOST`): there the coefficients matched float RBJ within 0.05 dB over
   the whole range, and a sine through a +12 dB peak came out at +12.00 dB.
+
+## Engine: veff op-4
+
+<img src="pictures/veffop4.png" alt="veff op-4" width="480">
+
+A four-operator FM synth in the spirit of Operator, in the synth's list of engines as `veffop-4` (shift and T1 on a synth sound). Each of the four operators A-D has its own wave (sine, saw, square and triangle with 3 to 64 harmonics, noise), ratio (coarse, fine) or a fixed frequency, level, feedback, velocity and key scaling, and its own envelope (attack, decay, sustain, release, initial, peak and end levels, loops: none, loop, beat, sync, trigger). Eleven algorithms; a filter (low, high, band pass, notch, 12 or 24 dB) with its own envelope, drive and key tracking; an LFO (seven shapes, free or synced) to the pitch, the filter and the levels of chosen operators; a pitch envelope; tone and time scaling. Twelve sounds come with it: init, e piano, bell, bass, brass, pad, pluck, metal, organ, growl, kick, lead.
+
+**The page.** The engine's page (T1) is several sections, shown as dots at the top right: MAIN, OSC A, ENV A, OSC B, ENV B, OSC C, ENV C, OSC D, ENV D, FILTER, F ENV, LFO and PITCH. T1 steps to the next one. Each section has four values on the knobs and four more with shift held. On MAIN a press of a knob jumps to OSC A, OSC B, FILTER or LFO; on any other section a press goes back to MAIN.
+
+- MAIN draws the algorithm: the operators as boxes (carriers pink, modulators white, lit by their envelopes), the routes with arrows, feedback as a loop, and the carriers' bus to OUT. Every other section shows a small copy of it, with the section's operator in pink.
+- MAIN's eight values (algorithm, FM amount, cutoff, resonance; with shift: time, tone, volume, patch) are the unit's own: it keeps them with the sound, and its LFOs move them. The other sections' 96 values are kept with the sound by the pack (`keeps`, level 10).
+- Turning the patch value loads one of the twelve sounds into all the values.
+
+**Cost.** One voice is 27,000-35,000 cycles a block on average in the emulator, about 42,000 at the most (declared 40,000; the unit switches an engine off only far past that). Measured with op1emu at `--timing unit`; tried on one unit with base 58 (open-field 0.39).
+
+`veffop4` builds with `OPEN_FIELD=<an open-field checkout> sh veffop4/tests/build_pack.sh`; `gen_tables.py` writes `operator_tables.h` and `make_recipe.py` the recipe and the sounds. `tests/run_tests.sh` builds the core on a computer with the sanitizers and checks pitch, every algorithm, wave, patch, filter, LFO and loop mode.
 
 ## Engine: veffgranular
 
