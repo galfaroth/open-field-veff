@@ -5,13 +5,14 @@
 // What the owner meets:
 //   `veffgraindelay` in the unit's lists of effects (shift and T3 on a sound, the master's list on the mixer), and on
 //   every wagon of fx train. It stands on the unit's `delay`: a sound saved with it keeps delay, switched off.
-//   The four knobs (and the LFOs): PITCH (-24 .. +24 semitones, the knob's distance from the middle squared: fine near
-//   0), SPRAY (0 .. 500 ms of random spread of each grain's read position), FEEDBACK (0 .. 95), MIX (0 .. 100).
+//   The four knobs (and the LFOs): PITCH (-24 .. +24 semitones; its turns are ours: a detent is a whole semitone in
+//   SNAP, a cent in FINE), SPRAY (0 .. 500 ms of random spread of each grain's read position), FEEDBACK (0 .. 95), MIX (0 .. 100).
 //   With shift held, the four knobs turn values kept with the sound (level 7, `veffgraindelay_grains`):
 //   DELAY (the notes 2/1 .. 1/64 of the tempo, then 0 ms, then 1 .. 1000 ms), FREQ (the grain rate, 1 .. 150 Hz),
 //   RANDOM (random pitch of each grain, 0 .. +-12 semitones), SPREAD (each grain's random place between left and
 //   right); shift and a press of the 4th knob is REVERSE (every grain read backward).
-//   A press of the 1st knob puts the pitch to 0, of the 2nd the spray to 0, of the 3rd and 4th the feedback and the
+//   A press of the 1st knob switches SNAP and FINE (SNAP at the start, kept with the sound: the pitch, and each grain's
+//   random pitch, in whole semitones, so +5 and +7 are exact; FINE plays the pitch as set, to the cent), of the 2nd the spray to 0, of the 3rd and 4th the feedback and the
 //   mix to their start. With shift, a press of the 1st, 2nd or 3rd puts the delay, the freq or the random to its start.
 //   It starts as an octave-up shimmer on the eighth note.
 //
@@ -38,7 +39,7 @@ enum { ASK_EFFECT = 0, ASK_KEEPS = 1, BLOCK_LEVEL_8 = 44, FRAME_LEVEL_4 = 40, IN
 enum { CLICK_FIRST = 54, CLICK_LAST = 57, PRESS_FIRST = 61, PRESS_LAST = 64 };
 enum { BLOCK = 64, GRAINS = 3 };                                      // two overlap; a third a moment after the freq goes up
 enum { V_PITCH = 0, V_SPRAY = 1, V_FEEDBACK = 2, V_MIX = 3 };
-enum { E_DELAY = 0, E_FREQ = 1, E_RANDOM = 2, E_SPREAD = 3, E_REVERSE = 4, EXTRAS = 5 };
+enum { E_DELAY = 0, E_FREQ = 1, E_RANDOM = 2, E_SPREAD = 3, E_REVERSE = 4, E_SNAP = 5, EXTRAS = 6 };
 enum { LINE_BITS = 17, LINE = 1 << LINE_BITS, LINE_MASK = LINE - 1 };  // 2.97 s of stereo line, 512 KB
 enum { DELAY_LEAST = 2 * BLOCK, DELAY_MOST = 88200, SPRAY_MOST_MS = 500, SPRAY_MOST = 22050, MARGIN = 2 * BLOCK + 16 };
 enum { NOTES = 8, MS_STEPS = 85, DELAY_STEPS = NOTES + MS_STEPS };
@@ -46,8 +47,8 @@ enum { PLACES = 17 };                                                  // the so
 enum { PITCH_MOST_CENTS = 2400, RANDOM_CENTS_PER = 12 };               // random 100: +-1200 cents
 static const u32 BEATS_Q8[NOTES] = { 2048, 1024, 512, 256, 128, 64, 32, 16 };   // 2/1 .. 1/64 of a 4/4 bar, in beats * 256
 static const char* const NOTE_NAMES[NOTES] = { "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" };
-static const int EXTRA_START[EXTRAS] = { 4, 34, 0, 40, 0 };            // 1/8, ~16 Hz, no random, some spread, forward
-static const int EXTRA_MOST[EXTRAS] = { DELAY_STEPS - 1, FREQS - 1, 100, 100, 1 };
+static const int EXTRA_START[EXTRAS] = { 4, 34, 0, 40, 0, 1 };         // 1/8, ~16 Hz, no random, some spread, forward, SNAP
+static const int EXTRA_MOST[EXTRAS] = { DELAY_STEPS - 1, FREQS - 1, 100, 100, 1, 1 };
 static const int VALUE_START[4] = { 11585, 15, 45, 35 };               // +12 st, 15 ms, 45 %, 35 % (as the recipe)
 static const char KEY[] = "veffgraindelay_grains";
 
@@ -133,6 +134,22 @@ static inline int pitch_cents(int v) {
     return x < 0 ? -c : c;
 }
 
+// the nearest whole semitone of cents (-4800 .. +4800 in, no division: 41944 / 2^22 is 1/100 a little over)
+static inline int semitones(int cents) {
+    const u32 u = (u32)(held(cents, -4800, 4800) + 4850);
+    return (int)((u * 41944u) >> 22) - 48;
+}
+static inline int snapped(int cents) { return semitones(cents) * 100; }
+
+// the knob value whose pitch is nearest `cents` (display thread: a search, pitch_cents rises with the value)
+static int pitch_value(int cents) {
+    const int c = held(cents, -PITCH_MOST_CENTS, PITCH_MOST_CENTS), a = c < 0 ? -c : c;
+    int lo = 0, hi = 16383;                                            // the least value whose pitch is a or more
+    while (lo < hi) { const int m = (lo + hi) >> 1; if (pitch_cents(m) >= a) hi = m; else lo = m + 1; }
+    if (lo > 0 && a - pitch_cents(lo - 1) < pitch_cents(lo) - a) --lo;
+    return c < 0 ? -lo : lo;
+}
+
 // 2^(cents / 1200) in Q15, cents held to -2400 .. +2400: 0.25 .. 4.0
 static inline i32 rate_of(int cents) {
     u32 c = (u32)(held(cents, -PITCH_MOST_CENTS, PITCH_MOST_CENTS) + PITCH_MOST_CENTS);   // 0 .. 4800
@@ -166,13 +183,14 @@ static inline u32 reach(i32 rate, u32 len, int reverse) {
 struct Plan {
     i32 base_cents, random_cents, spread, fb, want;
     u32 delay, spray, inc, len;
-    int reverse, freq;
+    int reverse, freq, snap;
 };
 
 static void plan_of(Plan& p, const int* v, const volatile int* e, u32 period) {
     const int ex[EXTRAS] = { e ? e[0] : EXTRA_START[0], e ? e[1] : EXTRA_START[1], e ? e[2] : EXTRA_START[2],
-                             e ? e[3] : EXTRA_START[3], e ? e[4] : EXTRA_START[4] };
-    p.base_cents = pitch_cents(v[V_PITCH]);
+                             e ? e[3] : EXTRA_START[3], e ? e[4] : EXTRA_START[4], e ? e[5] : EXTRA_START[5] };
+    p.snap = ex[E_SNAP] & 1;
+    p.base_cents = p.snap ? snapped(pitch_cents(v[V_PITCH])) : pitch_cents(v[V_PITCH]);
     p.random_cents = held(ex[E_RANDOM], 0, 100) * RANDOM_CENTS_PER;
     p.spread = held(ex[E_SPREAD], 0, 100) >= 100 ? 0x7fffffff : held(ex[E_SPREAD], 0, 100) * 21474836;
     p.fb = held(v[V_FEEDBACK], 0, 95) * 21474836;                      // hundredths in Q31
@@ -198,7 +216,7 @@ static Grain* launch(State& st, const Plan& p, u32 at, u32 ph) {
     const u32 r1 = random(st.rng), r2 = random(st.rng), r3 = random(st.rng);
     const u32 sprayed = ((r1 >> 16) * p.spray) >> 16;
     int cents = p.base_cents;
-    if (p.random_cents) cents += mulq((i32)r2, p.random_cents);       // -random .. +random
+    if (p.random_cents) { cents += mulq((i32)r2, p.random_cents); if (p.snap) cents = snapped(cents); }   // -random .. +random
     const i32 rate = rate_of(cents);
     u32 back = p.delay + sprayed;
     if (!p.reverse) back += reach(rate, p.len, 0);                     // pitched up: start further back
@@ -360,6 +378,7 @@ extern "C" void veffgraindelay_changed(unsigned where, unsigned which, unsigned 
 
 // ---------------------------------------------------------------- the keys (input thread): single words
 static volatile int pending_turn[4];                                   // shift-held turns of the four knobs, in detents
+static volatile int pending_pitch;                                     // the 1st knob's turns without shift, in detents
 static volatile u32 pending_click;                                     // bits 0..3: a knob pressed; 4..7: with shift
 
 extern "C" int veffgraindelay_input(const Op1fInput* e) OP1F_NAMED("veffgraindelay_input");
@@ -370,6 +389,12 @@ extern "C" int veffgraindelay_input(const Op1fInput* e) {
         if (steps) pending_turn[e->key] += steps;
         return 1;
     }
+    if (e->what == (u32)OP1F_TURN && e->key == 0 && !e->shift && shown_where < (u32)PLACES) {   // PITCH: a semitone (SNAP)
+                                                                       // or a cent (FINE) a detent; a wagon's goes to the unit
+        const int steps = e->turn >> 10;
+        if (steps) pending_pitch += steps;
+        return 1;
+    }
     if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_FIRST && e->key <= (u32)CLICK_LAST) {
         const u32 knob = e->key - (u32)CLICK_FIRST;
         if (e->what == (u32)OP1F_DOWN_SHIFT || e->shift) pending_click |= 16u << knob;
@@ -377,7 +402,7 @@ extern "C" int veffgraindelay_input(const Op1fInput* e) {
         return 1;
     }
     if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)PRESS_FIRST && e->key <= (u32)PRESS_LAST) return 1;
-    return 0;                                                          // the knobs' turns go to the unit: it moves our values
+    return 0;                                                          // the other knobs' turns go to the unit: it moves our values
 }
 
 // ---------------------------------------------------------------- the frame (display thread)
@@ -395,6 +420,14 @@ static char* put_tenths(char* p, int t, int sign) {                    // +12.0,
     while (n >= 10u) { n -= 10u; ++whole; }
     p = put_number(p, (int)whole);
     p = put(p, ".");
+    return put_number(p, (int)n);
+}
+static char* put_cents(char* p, int c) {                               // +7.05, -0.30: semitones and cents
+    p = put(p, c < 0 ? "-" : "+");
+    u32 n = (u32)(c < 0 ? -c : c), whole = 0;
+    while (n >= 100u) { n -= 100u; ++whole; }
+    p = put_number(p, (int)whole);
+    p = put(p, n < 10u ? ".0" : ".");
     return put_number(p, (int)n);
 }
 
@@ -422,7 +455,7 @@ static void where_of(u32 p, unsigned* where, unsigned* which) {
     else { *where = OP1F_KEEP_MASTER; *which = 0; }
 }
 
-static const char NAMES[EXTRAS] = { 'd', 'f', 'r', 's', 'x' };
+static const char NAMES[EXTRAS] = { 'd', 'f', 'r', 's', 'x', 'q' };
 
 static void extras_read(u32 p) {
     unsigned where, which;
@@ -446,7 +479,8 @@ static void extras_write(u32 p) {
     q = put(q, ",\"f\":"); q = put_number(q, extra[p][E_FREQ]);
     q = put(q, ",\"r\":"); q = put_number(q, extra[p][E_RANDOM]);
     q = put(q, ",\"s\":"); q = put_number(q, extra[p][E_SPREAD]);
-    q = put(q, ",\"v\":1,\"x\":"); q = put_number(q, extra[p][E_REVERSE]); put(q, "}");
+    q = put(q, ",\"v\":1,\"x\":"); q = put_number(q, extra[p][E_REVERSE]);
+    q = put(q, ",\"q\":"); q = put_number(q, extra[p][E_SNAP]); put(q, "}");
     if (op1f_value_set(&op1f_card_veffgraindelay, where, which, KEY, text) == 0) unsaved &= ~(1u << p);   // else again next frame
 }
 
@@ -576,13 +610,13 @@ static void paint(void* canvas, u32 where, int shift, int on, u32 period) {
     veffui::Column col[4];
     char (*t)[16] = f.line;
     if (!shift) {
-        const int cents = pitch_cents(v[V_PITCH]);
-        const int tenths = (int)(((u32)(cents < 0 ? -cents : cents) * 6554u + 32768u) >> 16);   // cents / 10, rounded
-        put(put_tenths(t[0], cents < 0 ? -tenths : tenths, 1), " st");
+        const int snap = x[E_SNAP] & 1;
+        if (snap) { const int st = semitones(pitch_cents(v[V_PITCH])); put(put_number(put(t[0], st < 0 ? "" : "+"), st), " st"); }
+        else put_cents(t[0], pitch_cents(v[V_PITCH]));                     // no " st": "PITCH FINE" says it
         put(put_number(t[1], held(v[V_SPRAY], 0, SPRAY_MOST_MS)), " ms");
         put(put_number(t[2], held(v[V_FEEDBACK], 0, 95)), "%");
         put(put_number(t[3], held(v[V_MIX], 0, 100)), "%");
-        col[0] = { "PITCH", t[0], (held(v[V_PITCH], -16383, 16383) + 16384) >> 5 };
+        col[0] = { snap ? "PITCH" : "PITCH FINE", t[0], (held(v[V_PITCH], -16383, 16383) + 16384) >> 5 };
         col[1] = { "SPRAY", t[1], (held(v[V_SPRAY], 0, SPRAY_MOST_MS) * 2097) >> 10 };
         col[2] = { "FEEDBACK", t[2], (held(v[V_FEEDBACK], 0, 95) * 11038) >> 10 };
         col[3] = { "MIX", t[3], (held(v[V_MIX], 0, 100) * 10486) >> 10 };
@@ -621,6 +655,18 @@ extern "C" void veffgraindelay_frame(const Op1fFrame* now) {
     for (u32 p = 0; p < (u32)PLACES; ++p) if (todo >> p & 1u) extras_read(p);
     // the page's own keys: shift-held turns and presses
     const u32 how = shown_how, where = shown_where;
+    {   // PITCH's turns (a sound's or the master's: a wagon's are the unit's)
+        const int pt = pending_pitch;
+        pending_pitch -= pt;
+        int raw;
+        if (pt && (how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES
+            && op1f_param_get(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_PITCH, &raw) == 0) {
+            const int snap = extra[where][E_SNAP] & 1;
+            const int now_cents = pitch_cents(raw);
+            const int want = snap ? snapped(now_cents) + pt * 100 : now_cents + pt;
+            op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_PITCH, pitch_value(want));
+        }
+    }
     if ((how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES) {
         for (int k = 0; k < 4; ++k) {
             const int t = pending_turn[k];
@@ -631,7 +677,8 @@ extern "C" void veffgraindelay_frame(const Op1fFrame* now) {
         }
         const u32 clicks = pending_click;
         pending_click &= ~clicks;
-        if (clicks & 1u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_PITCH, 0);
+        if (clicks & 1u) { extra[where][E_SNAP] ^= 1; unsaved |= 1u << where; }
+
         if (clicks & 2u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_SPRAY, 0);
         if (clicks & 4u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_FEEDBACK, VALUE_START[V_FEEDBACK]);
         if (clicks & 8u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_MIX, VALUE_START[V_MIX]);

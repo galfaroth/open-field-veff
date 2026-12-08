@@ -24,7 +24,7 @@ op1f_card_veffgraindelay_level:
 .global op1f_card_veffgraindelay
 .type op1f_card_veffgraindelay, STT_OBJECT
 op1f_card_veffgraindelay:
-    .long 0x44524143, 64, 10, 1
+    .long 0x44524143, 64, 10, 2
     .ascii "veffgraindelay"
     .fill 2, 1, 0
     .long veffgraindelay_frame

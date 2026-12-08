@@ -13,7 +13,7 @@ c++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fn
     -DOP1F_HOST '-Dstatic_assert(...)=' -I"$of/module" -I"$here/.." -o "$bin" "$here/host_test.cpp"
 "$bin" "$out"
 # the page as PNG beside the PPM (python's zlib only)
-python3 -I - "$out/page.ppm" "$out/page-shift.ppm" <<'EOF'
+python3 -I - "$out/page.ppm" "$out/page-shift.ppm" "$out/page-fine.ppm" <<'EOF'
 import sys, zlib, struct
 for path in sys.argv[1:]:
     data = open(path, 'rb').read()

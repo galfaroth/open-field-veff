@@ -28,6 +28,7 @@ extern "C" const Op1fCard op1f_card_veffgraindelay = {};
 static int host_values[4] = { 11585, 15, 45, 35 };
 extern "C" int op1f_param_heard(const Op1fCard*, unsigned, unsigned, unsigned index, int* out) { *out = host_values[index & 3]; return 0; }
 extern "C" int op1f_param_set(const Op1fCard*, unsigned, unsigned, unsigned index, int value) { host_values[index & 3] = value; return 0; }
+extern "C" int op1f_param_get(const Op1fCard*, unsigned, unsigned, unsigned index, int* out) { *out = host_values[index & 3]; return 0; }
 extern "C" int op1f_value_get(const Op1fCard*, unsigned, unsigned, const char*, char*, unsigned) { return 0; }
 extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char*, const char*) { return 0; }
 extern "C" void* op1f_picture(const Op1fCard*, const char*) { return 0; }
@@ -369,18 +370,19 @@ int main(int argc, char** argv) {
     { std::vector<int> l, r; make_phrase(l, r, round_blocks(8 * 44100)); write_wav(out + "/dry-phrase.wav", l, r); }
     std::printf("wrote %d WAV files (+ dry-phrase.wav) to %s\n", wavs, out.c_str());
 
-    // ---- the page: the start values, the phrase playing, shown at place 0, then the shift set
-    for (int shift = 0; shift < 2; ++shift) {
+    // ---- the page: the start values, the phrase playing, shown at place 0, then the shift set, then PITCH in FINE
+    for (int shift = 0; shift < 3; ++shift) {
         canvas_rgb.assign((size_t)CW * CH * 3, 0);
         Runner rn(START);
+        if (shift == 2) { extra[0][E_SNAP] = 0; host_values[V_PITCH] = pitch_value(-1997); }
         std::vector<int> l, r; make_phrase(l, r, round_blocks(2 * 44100 + 64 * 37));
         rn.run(l, r);
         veffgraindelay_shown(0, OP1F_SHOWN_UP);
-        Op1fFrame fr = {}; fr.bytes = sizeof fr; fr.page = &op1f_card_veffgraindelay; fr.canvas = &fr; fr.shift = (unsigned)shift;
+        Op1fFrame fr = {}; fr.bytes = sizeof fr; fr.page = &op1f_card_veffgraindelay; fr.canvas = &fr; fr.shift = (unsigned)(shift == 1);
         for (int k = 0; k < 6; ++k) veffgraindelay_frame(&fr);             // the envelope eases in
         canvas_rgb.assign((size_t)CW * CH * 3, 0);
         veffgraindelay_frame(&fr);
-        const std::string path = out + (shift ? "/page-shift.ppm" : "/page.ppm");
+        const std::string path = out + (shift == 2 ? "/page-fine.ppm" : shift ? "/page-shift.ppm" : "/page.ppm");
         FILE* f = std::fopen(path.c_str(), "wb");
         if (f) {
             std::fprintf(f, "P6\n%d %d\n255\n", CW / 2, CH / 2);
@@ -393,6 +395,51 @@ int main(int argc, char** argv) {
         }
     }
 
+    {   // SNAP: a detent a semitone, every one of -24..+24 met on the way, each value plays it exactly
+        int raw = pitch_value(-2400), seen = 0;
+        CHECK(snapped(pitch_cents(raw)) == -2400, "-24 st");
+        for (int st = -23; st <= 24; ++st) {
+            raw = pitch_value(snapped(pitch_cents(raw)) + 100);
+            CHECK(snapped(pitch_cents(raw)) == st * 100, "a detent up to %d st gave %d cents", st, snapped(pitch_cents(raw)));
+            CHECK(pitch_cents(raw) - st * 100 <= 2 && st * 100 - pitch_cents(raw) <= 2, "%d st is %d cents unsnapped", st, pitch_cents(raw));
+            ++seen;
+        }
+        CHECK(seen == 48, "48 detents");
+        for (int c = -4800; c <= 4800; ++c) { const int s2 = snapped(c); CHECK(s2 % 100 == 0 && s2 - c >= -50 && s2 - c <= 50, "snapped(%d) = %d", c, s2); }
+        CHECK(snapped(pitch_cents(VALUE_START[V_PITCH])) == 1200, "the start is +12");
+    }
+    {   // FINE: a detent a cent, from -24 st to the top (+23.99: the knob's last value), never stuck, never a cent off
+        int raw = pitch_value(-2400), stuck = 0, off = 0;
+        CHECK(pitch_cents(16383) == 2399 && snapped(pitch_cents(16383)) == 2400, "the top: %d", pitch_cents(16383));
+        for (int c = -2398; c <= 2399; ++c) {                          // -24 st plays -23.99 too
+            const int before = pitch_cents(raw);
+            raw = pitch_value(before + 1);
+            if (pitch_cents(raw) <= before) ++stuck;
+            const int d = pitch_cents(raw) - c; if (d > 1 || d < -1) ++off;
+        }
+        CHECK(stuck == 0 && off == 0, "fine: %d stuck, %d off", stuck, off);
+    }
+    {   // through the keys: the 1st knob's detents (no shift) step the pitch; a press switches to FINE
+        auto turn = [](int steps) { Op1fInput e = {}; e.bytes = sizeof e; e.mine = 1; e.what = OP1F_TURN; e.key = 0; e.turn = steps * 1024;
+                                    CHECK(veffgraindelay_input(&e) == 1, "the pitch turn is taken"); };
+        veffgraindelay_shown(0, OP1F_SHOWN_UP);
+        Op1fFrame fr = {}; fr.bytes = sizeof fr;
+        host_values[V_PITCH] = VALUE_START[V_PITCH];
+        extra[0][E_SNAP] = EXTRA_START[E_SNAP];                         // as a place freshly picked (the runs above set FINE)
+        veffgraindelay_frame(&fr);
+        CHECK(extra[0][E_SNAP] == 1, "SNAP at the start");
+        turn(-5); veffgraindelay_frame(&fr);
+        CHECK(snapped(pitch_cents(host_values[V_PITCH])) == 700, "+12 then 5 detents down: %d", pitch_cents(host_values[V_PITCH]));
+        Op1fInput c = {}; c.bytes = sizeof c; c.mine = 1; c.what = OP1F_DOWN; c.key = CLICK_FIRST;
+        CHECK(veffgraindelay_input(&c) == 1, "the press is taken"); veffgraindelay_frame(&fr);
+        CHECK(extra[0][E_SNAP] == 0, "FINE after a press");
+        turn(3); veffgraindelay_frame(&fr);
+        const int fc = pitch_cents(host_values[V_PITCH]);
+        CHECK(fc >= 702 && fc <= 704, "+7 st and 3 cents: %d", fc);
+        Op1fInput o = {}; o.bytes = sizeof o; o.mine = 1; o.what = OP1F_TURN; o.key = 1; o.turn = 1024;
+        CHECK(veffgraindelay_input(&o) == 0, "the 2nd knob still goes to the unit");
+        host_values[V_PITCH] = VALUE_START[V_PITCH];
+    }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

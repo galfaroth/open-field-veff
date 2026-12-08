@@ -1,0 +1,12 @@
+{"changes": [
+  {"version": 2, "date": "2026-12-08", "items": [
+    "Pitch in SNAP: one detent of the blue knob is one semitone, so every step from -24 to +24 is reachable.",
+    "+5, +7 and +12 are exact; each grain's random pitch is rounded to whole semitones too.",
+    "Press the blue knob for FINE: one detent is one cent (the page shows PITCH FINE, +7.03). Press again for SNAP.",
+    "SNAP or FINE is kept with the sound. Sounds saved with version 1 open in SNAP.",
+    "The press of the blue knob no longer sets the pitch to 0."
+  ]},
+  {"version": 1, "date": "2026-11-25", "items": [
+    "A grain delay in the unit's lists of effects: pitch, spray, feedback, mix; with shift delay, freq, random, spread, reverse."
+  ]}
+]}

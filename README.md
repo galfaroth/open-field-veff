@@ -116,11 +116,18 @@ times feedback.
 
 | | Blue | Ochre | Grey | Red |
 | --- | --- | --- | --- | --- |
-| Knobs | pitch (-24..+24 semitones, fine near 0) | spray (0..500 ms) | feedback (0..95) | mix |
+| Knobs | pitch (-24..+24 semitones: a semitone a detent, or a cent in fine) | spray (0..500 ms) | feedback (0..95) | mix |
 | Shift held | delay (2/1..1/64 of the tempo, then 0..1000 ms) | freq (the grain rate, 1..150 Hz) | random (random pitch, up to ±12 semitones) | spread (each grain's random side) |
 
 - Starts at pitch +12, spray 15 ms, feedback 45, mix 35; delay 1/8, freq 14.9 Hz, random 0, spread 40.
-- A press of the 1st knob sets pitch to 0, the 2nd sets spray to 0, the 3rd and 4th put feedback and mix back to the start.
+- **Pitch, snap and fine** (version 2). The pack moves the pitch itself: in **snap** (the start) one detent of the blue
+  knob is one semitone, so every value from -24 to +24 is met on the way and +5, +7 and +12 are exact. Each grain's
+  random pitch is rounded to whole semitones too. A press of the 1st knob switches to **fine** (the page shows
+  `PITCH FINE` and the pitch to the cent, `+7.03`): one detent is one cent, and the pitch plays as set. Another press
+  goes back to snap, which rounds the pitch to the nearest semitone. The mode is kept with the sound. Sounds saved with
+  version 1 open in snap, so a pitch between two semitones plays the nearest one. On fx train's wagons the knob moves
+  as before (the unit's steps) and the pitch plays in snap.
+- A press of the 2nd knob sets spray to 0, the 3rd and 4th put feedback and mix back to the start.
 - With shift, a press of the 1st, 2nd or 3rd knob puts delay, freq or random back to the start.
 - Shift and a press of the 4th knob toggles **reverse**: every grain is read backward. The page shows `rev`.
 - A grain pitched up starts further back, so it never passes the write place: with pitch up the echo comes later than
