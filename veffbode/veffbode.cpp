@@ -10,7 +10,8 @@
 //   With shift held, the four knobs turn the loop's values, kept with the sound (level 7, `veffbode_loop`):
 //   DELAY (the notes 2/1 .. 1/64 of the tempo, then 0 ms, then 1 .. 1000 ms), SIDEBAND (down, both, up), TONE (the
 //   loop's low-pass), SMEAR (all-passes in the loop); shift and a press of the 4th knob is CROSS (left and right
-//   swapped in the loop). A press of the 1st knob puts the shift to 0, of the 2nd the phase to 0, of the 4th the mix.
+//   swapped in the loop). A press of the 1st knob switches the shift's range (coarse
+//   -2000 .. +2000 Hz, FINE -10 .. +10 Hz, kept with the sound), of the 2nd the phase to 0, of the 4th the mix.
 //   It starts as a jet flanger, after Sonic Charge Echobode's preset of that name.
 //
 // The loop: in + feedback (a soft knee) -> delay -> smear -> tone (a low-pass, a high-pass at ~40 Hz) -> shifter
@@ -32,15 +33,16 @@ enum { ASK_EFFECT = 0, ASK_KEEPS = 1, BLOCK_LEVEL_8 = 44, FRAME_LEVEL_4 = 40, IN
 enum { CLICK_FIRST = 54, CLICK_LAST = 57, PRESS_FIRST = 61, PRESS_LAST = 64 };
 enum { CHANNELS = 2, BLOCK = 64, STAGES = 4 };
 enum { V_SHIFT = 0, V_PHASE = 1, V_FEEDBACK = 2, V_MIX = 3 };
-enum { E_DELAY = 0, E_SIDEBAND = 1, E_TONE = 2, E_SMEAR = 3, E_CROSS = 4, EXTRAS = 5 };
+enum { E_DELAY = 0, E_SIDEBAND = 1, E_TONE = 2, E_SMEAR = 3, E_CROSS = 4, E_RANGE = 5, EXTRAS = 6 };
 enum { LINE = 120000, SMEARS = 4, SMEAR_ROOM = 608 };                  // 2.72 s of delay; the all-passes' lines
 enum { NOTES = 8, MS_STEPS = 85, DELAY_STEPS = NOTES + MS_STEPS };
 enum { PLACES = 17 };                                                  // the sounds' slots 0..15 and the master
 static const u32 BEATS_Q8[NOTES] = { 2048, 1024, 512, 256, 128, 64, 32, 16 };   // 2/1 .. 1/64 of a 4/4 bar, in beats * 256
 static const char* const NOTE_NAMES[NOTES] = { "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" };
 static const int SMEAR_LEN[CHANNELS][SMEARS] = { { 142, 229, 379, 563 }, { 151, 241, 397, 601 } };
-static const int EXTRA_START[EXTRAS] = { NOTES + 2, 85, 85, 15, 0 };   // the jet flanger: 2 ms, mostly up, mostly open, a little smear
-static const int EXTRA_MOST[EXTRAS] = { DELAY_STEPS - 1, 100, 100, 100, 1 };
+static const int EXTRA_START[EXTRAS] = { NOTES + 2, 85, 85, 15, 0, 0 };   // range 0: coarse (+-2000 Hz), 1: fine (+-10 Hz)
+//   the start: the jet flanger: 2 ms, mostly up, mostly open, a little smear
+static const int EXTRA_MOST[EXTRAS] = { DELAY_STEPS - 1, 100, 100, 100, 1, 1 };
 static const char KEY[] = "veffbode_loop";
 static const char LOG_FILE[] = "op1f/veffbode.cpp";                   // the log shows "veffbode"
 
@@ -68,19 +70,42 @@ static inline i32 subq(i32 a, i32 b) {
     return s > 0x7fffffffLL ? 0x7fffffff : s < -0x7fffffffLL - 1 ? (i32)0x80000000 : (i32)s;
 }
 #else
-static inline i32 mulq(i32 a, i32 b) { return __builtin_bfin_mult_fr1x32x32(a, b); }   // (a * b) >> 31, held
+// (a * b) >> 31 without the low halves' product (at most 1 LSB of Q31 off): 4 instructions, not 6
+static inline i32 mulq(i32 a, i32 b) {
+    i32 r;
+    __asm__("A1 = %1.H * %2.L (M), A0 = %1.H * %2.H;\n\t"
+            "A1 += %2.H * %1.L (M);\n\t"
+            "A1 = A1 >>> 15;\n\t"
+            "%0 = (A0 += A1);" : "=d"(r) : "d"(a), "d"(b) : "A0", "A1");
+    return r;
+}
 static inline i32 addq(i32 a, i32 b) { return __builtin_bfin_add_fr1x32(a, b); }
 static inline i32 subq(i32 a, i32 b) { return __builtin_bfin_sub_fr1x32(a, b); }        // never -x: -(-1) does not exist
+#endif
+// |x| held (|-1| is 1 - 2^-31) and x * 8 held: no branch on the unit
+#ifdef OP1F_HOST
+static inline i32 absq(i32 x) { return x < 0 ? (x == (i32)0x80000000 ? 0x7fffffff : -x) : x; }
+static inline i32 times8q(i32 o) { return o > 0x0fffffff ? 0x7fffffff : o < -0x10000000 ? (i32)0x80000000 : o * 8; }
+#else
+static inline i32 absq(i32 x) { return __builtin_bfin_abs_fr1x32(x); }
+static inline i32 times8q(i32 o) { return __builtin_bfin_shl_fr1x32(o, 3); }
 #endif
 
 // ---------------------------------------------------------------- the values past the four knobs
 // Kept by place (0..15 a sound's slot, 16 the master), written by the frame function, read by process: single words.
 // A place run inside another pack (fx train's wagons) plays the start values.
-static volatile int extra[PLACES][EXTRAS];
-static volatile u32 extra_ready;                                       // bit n: place n's values were read
+// Base 44: each wagon instance of the effect (place OP1F_PLACE_HOSTED + n) keeps its own values too, in slots
+// PLACES.., saved as one short member "e" (two hex digits a value, +128) in the wagon's kept text of 44 bytes.
+enum { HOSTED_N = 64, SLOTS = PLACES + HOSTED_N, SLOT_WORDS = (SLOTS + 31) / 32 };
+static inline u32 slot_of(u32 place) { return place < (u32)PLACES ? place : place - (u32)OP1F_PLACE_HOSTED < (u32)HOSTED_N ? (u32)PLACES + place - (u32)OP1F_PLACE_HOSTED : (u32)SLOTS; }
+static inline u32 bit_of(const volatile u32* m, u32 s) { return m[s >> 5] >> (s & 31u) & 1u; }
+static inline void bit_on(volatile u32* m, u32 s) { m[s >> 5] |= 1u << (s & 31u); }
+static inline void bit_off(volatile u32* m, u32 s) { m[s >> 5] &= ~(1u << (s & 31u)); }
+static volatile int extra[SLOTS][EXTRAS];
+static volatile u32 extra_ready[SLOT_WORDS];                                       // bit n: place n's values were read
 
 static inline const volatile int* extras_of(u32 place) {
-    return place < (u32)PLACES && (extra_ready >> place & 1u) ? extra[place] : 0;
+    const u32 s = slot_of(place); return s < (u32)SLOTS && bit_of(extra_ready, s) ? extra[s] : 0;
 }
 
 // ---------------------------------------------------------------- the sound (audio thread)
@@ -122,7 +147,7 @@ static inline i32 shift_cube(int v, int* below) {
     const i32 a = (i32)((u32)x << 17);
     return mulq(mulq(a, a), a);
 }
-static inline int shift_centihz(int v) { int b; const int c = mulq(shift_cube(v, &b), 200000); return b ? -c : c; }
+static inline int shift_centihz(int v, int grain) { int b; const int c = mulq(shift_cube(v, &b), grain ? 1000 : 200000); return b ? -c : c; }
 
 static u32 delay_target_q8(int step, u32 period) {                    // the delay in frames * 256
     const int s = held(step, 0, DELAY_STEPS - 1);
@@ -191,7 +216,7 @@ template <u32 P, int C> static inline __attribute__((always_inline)) i32 side(Ch
     const i32 re = ch.a_late;
     ch.a_late = a;
     const i32 o = mulq(re, cs) + mulq(mulq(b, sn), sb);                // the sidebands blended
-    return o > 0x0fffffff ? 0x7fffffff : o < -0x10000000 ? (i32)0x80000000 : o * 8;
+    return times8q(o);
 }
 
 // A chunk: frames whose every read of the line is older than the chunk (the delay longer than the chunk), so each
@@ -199,8 +224,20 @@ template <u32 P, int C> static inline __attribute__((always_inline)) i32 side(Ch
 // same order for each filter as frame by frame, so the same sound to the bit. The loop's feedback goes into the line
 // last, frame by frame, from the wet of the frame before.
 static inline void ap_pass(Allpass& s, i32 c, const i32* in, i32* out, u32 k, u32 p0) {
+    // in z^2 the even and the odd frames are two filters of their own: two at a time, no state moved
     i32 x2 = s.x[p0], x1 = s.x[p0 ^ 1u], y2 = s.y[p0], y1 = s.y[p0 ^ 1u];
-    for (u32 j = 0; j < k; ++j) {
+    const u32 pairs = k >> 1;
+    const i32* ip = in; i32* op = out;
+    for (u32 i = 0; i < pairs; ++i) {
+        const i32 xa = ip[0], xb = ip[1];
+        const i32 ya = mulq(c, xa + y2) - x2;
+        const i32 yb = mulq(c, xb + y1) - x1;
+        op[0] = ya; op[1] = yb;
+        ip += 2; op += 2;
+        x2 = xa; y2 = ya; x1 = xb; y1 = yb;
+    }
+    const u32 j = pairs * 2u;
+    if (j < k) {
         const i32 x = in[j];
         const i32 y = mulq(c, x + y2) - x2;
         out[j] = y;
@@ -211,8 +248,19 @@ static inline void ap_pass(Allpass& s, i32 c, const i32* in, i32* out, u32 k, u3
 }
 
 template <int LEN> static inline void smear_pass(i32* buf, u32& spos, i32* io, u32 k, i32 g16) {
-    u32 at = spos;
-    for (u32 j = 0; j < k; ++j) io[j] = smear_stage<LEN>(buf, at, io[j], g16);
+    u32 at = spos, j = 0;
+    while (j < k) {                                                    // runs up to the buffer's end: no wrap test inside
+        const u32 room = (u32)LEN - at, end = k - j < room ? k : j + room;
+        i32* b = buf + at;
+        for (; j < end; ++j, ++b) {
+            const i32 vv = *b;
+            const i32 w = addq(io[j], mulg(vv, g16));
+            *b = w;
+            io[j] = subq(vv, mulg(w, g16));
+        }
+        at = b - buf;
+        if (at >= (u32)LEN) at = 0;
+    }
     spos = at;
 }
 
@@ -220,7 +268,17 @@ template <int C> static void chunk_side(State& st, Channel& ch, u32* spos, u32 k
     const i16* line = st.line[C];
     i32* const ta = st.ta;
     i32* const tb = st.tb;
-    for (u32 j = 0; j < k; ++j) {
+    if (filled >= (u32)LINE) {                                         // the line full: every read is of written frames
+        int w = (int)wpos;
+        for (u32 j = 0; j < k; ++j) {
+            const u32 d = st.dqs[j], whole = d >> 8, frac = d & 255u;
+            int r0 = w - (int)whole; if (r0 < 0) r0 += LINE;
+            const int r1 = r0 == 0 ? LINE - 1 : r0 - 1;
+            const i32 a0 = line[r0], a1 = line[r1];
+            ta[j] = (a0 * 256 + (a1 - a0) * (i32)frac) * 256;
+            if (++w >= LINE) w = 0;
+        }
+    } else for (u32 j = 0; j < k; ++j) {
         const u32 d = st.dqs[j], whole = d >> 8, frac = d & 255u;
         const u32 fl = filled + j < (u32)LINE ? filled + j : (u32)LINE;
         i32 y = 0;
@@ -253,7 +311,7 @@ template <int C> static void chunk_side(State& st, Channel& ch, u32* spos, u32 k
     for (u32 j = 0; j < k; ++j) {
         const i32 o = mulq(re, st.csb[j]) + mulq(mulq(tb[j], st.snb[j]), sb);   // the sidebands blended
         re = ta[j];
-        wet[j] = o > 0x0fffffff ? 0x7fffffff : o < -0x10000000 ? (i32)0x80000000 : o * 8;
+        wet[j] = times8q(o);
     }
     ch.a_late = re;
 }
@@ -269,8 +327,9 @@ extern "C" void veffbode_process(const Op1fEffectBlock* now) {
     const int delay_step = e ? e[E_DELAY] : EXTRA_START[E_DELAY], sidev = e ? e[E_SIDEBAND] : EXTRA_START[E_SIDEBAND];
     const int tone_pct = e ? e[E_TONE] : EXTRA_START[E_TONE], smear_pct = e ? e[E_SMEAR] : EXTRA_START[E_SMEAR];
     const int cross = e ? e[E_CROSS] & 1 : 0;
+    const int grain = e ? e[E_RANGE] & 1 : 0;
     int below;
-    const u32 inc = (u32)mulq(shift_cube(v[V_SHIFT], &below), 194784000);   // 2000 Hz * 2^32 / 44100
+    const u32 inc = (u32)mulq(shift_cube(v[V_SHIFT], &below), grain ? 973920 : 194784000);   // 10 or 2000 Hz * 2^32 / 44100
     const u32 turn = (u32)held(v[V_PHASE], 0, 359) * 11930465u;        // degrees to 2^32 / 360
     const i32 fb = held(v[V_FEEDBACK], 0, 90) * 21474836;              // hundredths in Q31
     const i32 want = held(v[V_MIX], 0, 100) >= 100 ? 0x7fffffff : held(v[V_MIX], 0, 100) * 21474836;
@@ -353,10 +412,9 @@ extern "C" void veffbode_process(const Op1fEffectBlock* now) {
             const i32 keep = 0x7fffffff - m;
             left[n] = addq(mulq(keep, dl), mulq(m, wl));
             right[n] = addq(mulq(keep, dr), mulq(m, wr));
-            const i32 ml = wl < 0 ? (wl == (i32)0x80000000 ? 0x7fffffff : -wl) : wl;
-            const i32 mr = wr < 0 ? (wr == (i32)0x80000000 ? 0x7fffffff : -wr) : wr;
-            if (ml > peak) peak = ml;
-            if (mr > peak) peak = mr;
+            const i32 ml = absq(wl), mr = absq(wr);
+            const i32 mm = ml > mr ? ml : mr;
+            peak = mm > peak ? mm : peak;
         }
         ch[0].last = st.wet[0][k - 1]; ch[1].last = st.wet[1][k - 1];
         wpos = w;
@@ -385,7 +443,7 @@ extern "C" void veffbode_reset(unsigned place, void* state) {
 
 // ---------------------------------------------------------------- told by the base (display thread): single words
 static volatile u32 shown_where, shown_how;
-static volatile u32 reread;                                            // bit n: read place n's kept values again
+static volatile u32 reread[SLOT_WORDS];                                            // bit n: read place n's kept values again
 
 extern "C" void veffbode_shown(unsigned where, unsigned how) OP1F_NAMED("veffbode_shown");
 extern "C" void veffbode_shown(unsigned where, unsigned how) { shown_where = where; shown_how = how; }
@@ -394,14 +452,15 @@ static u32 place_of(unsigned where, unsigned which) {
     if (where == (unsigned)OP1F_KEEP_SYNTH) return which & 7u;
     if (where == (unsigned)OP1F_KEEP_DRUM) return 8u + (which & 7u);
     if (where == (unsigned)OP1F_KEEP_MASTER) return 16u;
-    return 32u;
+    if (where == (unsigned)OP1F_KEEP_HOSTED) return (u32)OP1F_PLACE_HOSTED + which;
+    return 0xffffffffu;
 }
 
 extern "C" void veffbode_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("veffbode_changed");
 extern "C" void veffbode_changed(unsigned where, unsigned which, unsigned how) {
     (void)how;
     const u32 p = place_of(where, which);
-    if (p < (u32)PLACES) reread |= 1u << p;
+    { const u32 s = slot_of(p); if (s < (u32)SLOTS) bit_on(reread, s); }
 }
 
 // ---------------------------------------------------------------- the keys (input thread): single words
@@ -457,24 +516,48 @@ static int read_member(const char* t, char name, int* out) {
 static void where_of(u32 p, unsigned* where, unsigned* which) {
     if (p < 8u) { *where = OP1F_KEEP_SYNTH; *which = p; }
     else if (p < 16u) { *where = OP1F_KEEP_DRUM; *which = p - 8u; }
-    else { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else if (p == 16u) { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else { *where = OP1F_KEEP_HOSTED; *which = p - (u32)PLACES; }
 }
 
 static void extras_read(u32 p) {
+    if (p >= (u32)PLACES) {                                            // a wagon's: {"e":"<2 hex a value>"}
+        char t[48];
+        extras_start(p);
+        if (op1f_value_get(&op1f_card_veffbode, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t, sizeof t) > 0) {
+            const char* q = t; while (*q && *q != '"') ++q; if (*q) ++q;
+            for (int k = 0; k < EXTRAS; ++k) {
+                int v = 0, ok = 1;
+                for (int d = 0; d < 2; ++d) { const char c = q[d]; v = v * 16 + (c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : (ok = 0)); }
+                if (!ok) break;
+                extra[p][k] = v - 128; q += 2;
+            }
+        }
+        bit_on(extra_ready, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96];
     extras_start(p);
     if (op1f_value_get(&op1f_card_veffbode, where, which, KEY, text, sizeof text) > 0) {
-        static const char NAMES[EXTRAS] = { 'd', 's', 't', 'm', 'x' };
+        static const char NAMES[EXTRAS] = { 'd', 's', 't', 'm', 'x', 'g' };
         for (int k = 0; k < EXTRAS; ++k) { int v; if (read_member(text, NAMES[k], &v)) extra[p][k] = held(v, 0, EXTRA_MOST[k]); }
     }
-    extra_ready |= 1u << p;
+    bit_on(extra_ready, p);
 }
 
-static u32 unsaved;                                                    // bit n: place n's values to be written
+static volatile u32 unsaved[SLOT_WORDS];                                                    // bit n: place n's values to be written
 
 static void extras_write(u32 p) {
+    if (p >= (u32)PLACES) {
+        static const char HEX[] = "0123456789abcdef";
+        char t[48], * q = t; *q++ = '"';
+        for (int k = 0; k < EXTRAS; ++k) { const u32 v = (u32)(extra[p][k] + 128) & 255u; *q++ = HEX[v >> 4]; *q++ = HEX[v & 15u]; }
+        *q++ = '"'; *q = 0;
+        if (op1f_value_set(&op1f_card_veffbode, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t) == 0) bit_off(unsaved, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96], * q = text;
@@ -482,8 +565,9 @@ static void extras_write(u32 p) {
     q = put(q, ",\"m\":"); q = put_number(q, extra[p][E_SMEAR]);
     q = put(q, ",\"s\":"); q = put_number(q, extra[p][E_SIDEBAND]);
     q = put(q, ",\"t\":"); q = put_number(q, extra[p][E_TONE]);
-    q = put(q, ",\"v\":1,\"x\":"); q = put_number(q, extra[p][E_CROSS]); put(q, "}");
-    if (op1f_value_set(&op1f_card_veffbode, where, which, KEY, text) == 0) unsaved &= ~(1u << p);   // else again next frame
+    q = put(q, ",\"v\":1,\"x\":"); q = put_number(q, extra[p][E_CROSS]);
+    q = put(q, ",\"g\":"); q = put_number(q, extra[p][E_RANGE]); put(q, "}");
+    if (op1f_value_set(&op1f_card_veffbode, where, which, KEY, text) == 0) bit_off(unsaved, p);   // else again next frame
 }
 
 // ---------------------------------------------------------------- the page: the common Veff page (veff_ui.h)
@@ -591,8 +675,8 @@ static void paint(void* canvas, u32 where, int shift, int on) {
     int v[4];
     for (u32 i = 0; i < 4u; ++i) if (op1f_param_heard(&op1f_card_veffbode, ASK_EFFECT, where, i, &v[i]) != 0) v[i] = 0;
     int x[EXTRAS];
-    for (int k = 0; k < EXTRAS; ++k) x[k] = where < (u32)PLACES ? extra[where][k] : EXTRA_START[k];
-    const int hz = shift_centihz(v[V_SHIFT]);
+    for (int k = 0; k < EXTRAS; ++k) x[k] = slot_of(where) < (u32)SLOTS ? extra[slot_of(where)][k] : EXTRA_START[k];
+    const int hz = shift_centihz(v[V_SHIFT], x[E_RANGE] & 1);
     veffui::Column col[4];
     char (*t)[16] = f.line;
     if (!shift) {
@@ -600,7 +684,7 @@ static void paint(void* canvas, u32 where, int shift, int on) {
         put_number(t[1], held(v[V_PHASE], 0, 359));
         put(put_number(t[2], held(v[V_FEEDBACK], 0, 90)), "%");
         put(put_number(t[3], held(v[V_MIX], 0, 100)), "%");
-        col[0] = { "SHIFT", t[0], (held(v[V_SHIFT], -16383, 16383) + 16384) >> 5 };
+        col[0] = { (x[E_RANGE] & 1) ? "SHIFT FINE" : "SHIFT", t[0], (held(v[V_SHIFT], -16383, 16383) + 16384) >> 5 };
         col[1] = { "PHASE", t[1], (held(v[V_PHASE], 0, 359) * 2921) >> 10 };
         col[2] = { "FEEDBACK", t[2], (held(v[V_FEEDBACK], 0, 90) * 11651) >> 10 };
         col[3] = { "MIX", t[3], (held(v[V_MIX], 0, 100) * 10486) >> 10 };
@@ -629,35 +713,37 @@ extern "C" void veffbode_frame(const Op1fFrame* now) {
     }
     if (!f.asked) {
         f.asked = 1;
-        for (u32 p = 0; p < (u32)PLACES; ++p) extras_start(p);
+        { for (u32 p = 0; p < (u32)SLOTS; ++p) extras_start(p); for (u32 p = (u32)PLACES; p < (u32)SLOTS; ++p) bit_on(extra_ready, p); }
     }
     // the kept values: read again where the base said they changed, or the first time a place rides us
     const u32 riding = (u32)op1f_riding(&op1f_card_veffbode, ASK_EFFECT);
-    u32 todo = reread | (riding & ~extra_ready & ((1u << PLACES) - 1u));
-    reread = 0;
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (todo >> p & 1u) extras_read(p);
+    u32 todo[SLOT_WORDS];
+    for (u32 i = 0; i < (u32)SLOT_WORDS; ++i) { todo[i] = reread[i]; reread[i] &= ~todo[i]; }
+    todo[0] |= riding & ~extra_ready[0] & ((1u << PLACES) - 1u);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(todo, p)) extras_read(p);
     // the page's own keys: shift-held turns and presses
     const u32 how = shown_how, where = shown_where;
-    if ((how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES) {
+    const u32 ws = slot_of(where);
+    if ((how & (u32)OP1F_SHOWN_UP) && ws < (u32)SLOTS) {
         static const int STEP[EXTRAS] = { 1, 2, 2, 2, 1 };
         for (int k = 0; k < 4; ++k) {
             const int t = pending_turn[k];
             if (!t) continue;
             pending_turn[k] -= t;
-            extra[where][k] = held(extra[where][k] + t * STEP[k], 0, EXTRA_MOST[k]);
-            unsaved |= 1u << where;
+            extra[ws][k] = held(extra[ws][k] + t * STEP[k], 0, EXTRA_MOST[k]);
+            bit_on(unsaved, ws);
         }
         const u32 clicks = pending_click;
         pending_click &= ~clicks;
-        if (clicks & 16u) { extra[where][E_CROSS] ^= 1; unsaved |= 1u << where; }
-        if (clicks & 1u) op1f_param_set(&op1f_card_veffbode, ASK_EFFECT, where, V_SHIFT, 0);
+        if (clicks & 16u) { extra[ws][E_CROSS] ^= 1; bit_on(unsaved, ws); }
+        if (clicks & 1u) { extra[ws][E_RANGE] ^= 1; bit_on(unsaved, ws); }
         if (clicks & 2u) op1f_param_set(&op1f_card_veffbode, ASK_EFFECT, where, V_PHASE, 0);
         if (clicks & 8u) op1f_param_set(&op1f_card_veffbode, ASK_EFFECT, where, V_MIX, 0);
     } else {
         for (int k = 0; k < 4; ++k) pending_turn[k] = 0;
         pending_click = 0;
     }
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (unsaved >> p & 1u) extras_write(p);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(unsaved, p)) extras_write(p);
     if (now->page == &op1f_card_veffbode && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP))
         paint(now->canvas, where, now->shift != 0, !(how & (u32)OP1F_SHOWN_OFF));
 }

@@ -24,7 +24,7 @@ op1f_card_veffgraindelay_level:
 .global op1f_card_veffgraindelay
 .type op1f_card_veffgraindelay, STT_OBJECT
 op1f_card_veffgraindelay:
-    .long 0x44524143, 64, 10, 2
+    .long 0x44524143, 64, 10, 5
     .ascii "veffgraindelay"
     .fill 2, 1, 0
     .long veffgraindelay_frame
@@ -39,13 +39,13 @@ op1f_card_veffgraindelay:
 .global op1f_card_veffgraindelay_asks
 .type op1f_card_veffgraindelay_asks, STT_OBJECT
 op1f_card_veffgraindelay_asks:
-    .long 7, 180, op1f_card_veffgraindelay_ask_0
+    .long 7, 188, op1f_card_veffgraindelay_ask_0
     .long 6, 324, op1f_card_veffgraindelay_ask_1
 .size op1f_card_veffgraindelay_asks, .-op1f_card_veffgraindelay_asks
 .global op1f_card_veffgraindelay_ask_0
 .type op1f_card_veffgraindelay_ask_0, STT_OBJECT
 op1f_card_veffgraindelay_ask_0:
-    .long 180
+    .long 188
     .ascii "veffgraindelay"
     .fill 2, 1, 0
     .long 0
@@ -78,6 +78,8 @@ op1f_card_veffgraindelay_ask_0:
     .long 0
     .long 100
     .long 35
+    .long 0
+    .long 1
 .size op1f_card_veffgraindelay_ask_0, .-op1f_card_veffgraindelay_ask_0
 .global op1f_card_veffgraindelay_ask_1
 .type op1f_card_veffgraindelay_ask_1, STT_OBJECT

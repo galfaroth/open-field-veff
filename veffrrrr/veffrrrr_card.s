@@ -24,7 +24,7 @@ op1f_card_veffrrrr_level:
 .global op1f_card_veffrrrr
 .type op1f_card_veffrrrr, STT_OBJECT
 op1f_card_veffrrrr:
-    .long 0x44524143, 64, 10, 6
+    .long 0x44524143, 64, 10, 9
     .ascii "veffrrrr"
     .fill 8, 1, 0
     .long veffrrrr_frame
@@ -39,13 +39,13 @@ op1f_card_veffrrrr:
 .global op1f_card_veffrrrr_asks
 .type op1f_card_veffrrrr_asks, STT_OBJECT
 op1f_card_veffrrrr_asks:
-    .long 7, 180, op1f_card_veffrrrr_ask_0
+    .long 7, 188, op1f_card_veffrrrr_ask_0
     .long 6, 324, op1f_card_veffrrrr_ask_1
 .size op1f_card_veffrrrr_asks, .-op1f_card_veffrrrr_asks
 .global op1f_card_veffrrrr_ask_0
 .type op1f_card_veffrrrr_ask_0, STT_OBJECT
 op1f_card_veffrrrr_ask_0:
-    .long 180
+    .long 188
     .ascii "veffrrrr"
     .fill 8, 1, 0
     .long 0
@@ -78,6 +78,8 @@ op1f_card_veffrrrr_ask_0:
     .long 0
     .long 100
     .long 15
+    .long 0
+    .long 1
 .size op1f_card_veffrrrr_ask_0, .-op1f_card_veffrrrr_ask_0
 .global op1f_card_veffrrrr_ask_1
 .type op1f_card_veffrrrr_ask_1, STT_OBJECT

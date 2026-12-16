@@ -24,7 +24,7 @@ op1f_card_veffbode_level:
 .global op1f_card_veffbode
 .type op1f_card_veffbode, STT_OBJECT
 op1f_card_veffbode:
-    .long 0x44524143, 64, 10, 13
+    .long 0x44524143, 64, 10, 17
     .ascii "veffbode"
     .fill 8, 1, 0
     .long veffbode_frame
@@ -39,13 +39,13 @@ op1f_card_veffbode:
 .global op1f_card_veffbode_asks
 .type op1f_card_veffbode_asks, STT_OBJECT
 op1f_card_veffbode_asks:
-    .long 7, 180, op1f_card_veffbode_ask_0
+    .long 7, 188, op1f_card_veffbode_ask_0
     .long 6, 324, op1f_card_veffbode_ask_1
 .size op1f_card_veffbode_asks, .-op1f_card_veffbode_asks
 .global op1f_card_veffbode_ask_0
 .type op1f_card_veffbode_ask_0, STT_OBJECT
 op1f_card_veffbode_ask_0:
-    .long 180
+    .long 188
     .ascii "veffbode"
     .fill 8, 1, 0
     .long 0
@@ -78,6 +78,8 @@ op1f_card_veffbode_ask_0:
     .long 0
     .long 100
     .long 35
+    .long 0
+    .long 1
 .size op1f_card_veffbode_ask_0, .-op1f_card_veffbode_ask_0
 .global op1f_card_veffbode_ask_1
 .type op1f_card_veffbode_ask_1, STT_OBJECT

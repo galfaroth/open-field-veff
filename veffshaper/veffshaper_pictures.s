@@ -9,7 +9,7 @@
 .global op1f_art_veffshaper
 .type op1f_art_veffshaper, STT_OBJECT
 op1f_art_veffshaper:
-    .long 0x31545241, 1, 134, 8
+    .long 0x31545241, 1, 134, 11
     .ascii "veffshaper"
     .fill 6, 1, 0
 .global op1f_art_veffshaper_path

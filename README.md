@@ -4,6 +4,7 @@ Effects for the OP-1 Field, as packs for [open-field](https://github.com/LaP0573
 
 - Each effect appears in the unit's own lists of effects: shift and T3 on a sound, and the master's list on the mixer.
 - Each effect also appears on every wagon of fx train.
+- Each effect declares its wagons (base 44; veffbode 17, veffgraindelay 5, veffrosion 10, veffrrrr 9, veffshaper 11, veffurator 11 and on, veffeq, veffsmear and vefftransient from the start): on a wagon of fx train, Insert or another host it shows its own page with the shifted controls and keeps its own settings for that wagon.
 - Every pack paints the same animated Veff page: a picture that moves with the values and the sound, and four columns with sliders.
 
 Not affiliated with Teenage Engineering or Ableton.

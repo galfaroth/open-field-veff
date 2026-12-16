@@ -29,8 +29,15 @@ static int host_values[4] = { 11585, 15, 45, 35 };
 extern "C" int op1f_param_heard(const Op1fCard*, unsigned, unsigned, unsigned index, int* out) { *out = host_values[index & 3]; return 0; }
 extern "C" int op1f_param_set(const Op1fCard*, unsigned, unsigned, unsigned index, int value) { host_values[index & 3] = value; return 0; }
 extern "C" int op1f_param_get(const Op1fCard*, unsigned, unsigned, unsigned index, int* out) { *out = host_values[index & 3]; return 0; }
-extern "C" int op1f_value_get(const Op1fCard*, unsigned, unsigned, const char*, char*, unsigned) { return 0; }
-extern "C" int op1f_value_set(const Op1fCard*, unsigned, unsigned, const char*, const char*) { return 0; }
+static std::string hosted_kept[64];                                     // a wagon's kept member "e", by n
+extern "C" int op1f_value_get(const Op1fCard*, unsigned where, unsigned which, const char*, char* out, unsigned size) {
+    if (where != (unsigned)OP1F_KEEP_HOSTED || which >= 64u || hosted_kept[which].empty() || hosted_kept[which].size() + 1 > size) return 0;
+    std::memcpy(out, hosted_kept[which].c_str(), hosted_kept[which].size() + 1); return (int)hosted_kept[which].size();
+}
+extern "C" int op1f_value_set(const Op1fCard*, unsigned where, unsigned which, const char*, const char* text) {
+    if (where == (unsigned)OP1F_KEEP_HOSTED && which < 64u) hosted_kept[which] = text;
+    return 0;
+}
 extern "C" void* op1f_picture(const Op1fCard*, const char*) { return 0; }
 extern "C" int op1f_page_stand_in(const Op1fCard*, unsigned, void*) { return 0; }
 extern "C" unsigned op1f_riding(const Op1fCard*, unsigned) { return 1u; }
@@ -77,7 +84,7 @@ struct Runner {
         mem = std::calloc(1, STATE_BYTES);
         std::memcpy(values, s.v, sizeof values);
         for (int k = 0; k < EXTRAS; ++k) extra[0][k] = s.x[k];
-        extra_ready |= 1u;
+        bit_on(extra_ready, 0);
         veffgraindelay_reset(0, mem);
     }
     ~Runner() { std::free(mem); }
@@ -439,6 +446,26 @@ int main(int argc, char** argv) {
         Op1fInput o = {}; o.bytes = sizeof o; o.mine = 1; o.what = OP1F_TURN; o.key = 1; o.turn = 1024;
         CHECK(veffgraindelay_input(&o) == 0, "the 2nd knob still goes to the unit");
         host_values[V_PITCH] = VALUE_START[V_PITCH];
+    }
+    {   // a wagon (base 44): its page's shifted turns go to its own slot, kept as "e" with that wagon, read back after a load
+        const unsigned w5 = (unsigned)OP1F_PLACE_HOSTED + 5u;
+        Op1fFrame fr = {}; fr.bytes = sizeof fr;
+        veffgraindelay_frame(&fr);
+        const int rnd0 = extra[0][E_RANDOM];
+        veffgraindelay_shown(w5, OP1F_SHOWN_UP);
+        Op1fInput e = {}; e.bytes = sizeof e; e.mine = 1; e.what = OP1F_TURN; e.key = 2; e.turn = 4 * 1024; e.shift = 1;
+        CHECK(veffgraindelay_input(&e) == 1, "a wagon's shifted turn is taken");
+        veffgraindelay_frame(&fr); veffgraindelay_frame(&fr);
+        const u32 s5 = slot_of(w5);
+        CHECK(s5 == (u32)PLACES + 5u && extra[s5][E_RANDOM] == 8, "the wagon's RANDOM: %d", extra[s5][E_RANDOM]);
+        CHECK(extra[0][E_RANDOM] == rnd0, "the sound's own RANDOM untouched");
+        CHECK(!hosted_kept[5].empty() && hosted_kept[5].size() <= 44, "kept with the wagon: '%s'", hosted_kept[5].c_str());
+        CHECK(extras_of(w5) != 0 && extras_of(w5)[E_RANDOM] == 8, "process reads the wagon's slot");
+        extra[s5][E_RANDOM] = 0;
+        veffgraindelay_changed(OP1F_KEEP_HOSTED, 5u, 0); veffgraindelay_frame(&fr);
+        CHECK(extra[s5][E_RANDOM] == 8, "read back after the train loads it: %d", extra[s5][E_RANDOM]);
+        CHECK(extras_of((unsigned)OP1F_PLACE_HOSTED + 64u) == 0, "past the 64 wagons: no slot");
+        veffgraindelay_shown(0, OP1F_SHOWN_UP);
     }
     std::printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

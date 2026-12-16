@@ -9,7 +9,7 @@
 .global op1f_art_veffrosion
 .type op1f_art_veffrosion, STT_OBJECT
 op1f_art_veffrosion:
-    .long 0x31545241, 1, 134, 8
+    .long 0x31545241, 1, 134, 10
     .ascii "veffrosion"
     .fill 6, 1, 0
 .global op1f_art_veffrosion_path

@@ -1,4 +1,8 @@
 {"changes": [
+  {"version": 5, "date": "2026-12-17", "items": [
+    "On a wagon (fx train, Insert and other hosts) it shows its own page, with the shifted controls, and keeps its own settings per wagon.",
+    "Lighter on the processor: a faster multiply in the grains."
+  ]},
   {"version": 2, "date": "2026-12-08", "items": [
     "Pitch in SNAP: one detent of the blue knob is one semitone, so every step from -24 to +24 is reachable.",
     "+5, +7 and +12 are exact; each grain's random pitch is rounded to whole semitones too.",
