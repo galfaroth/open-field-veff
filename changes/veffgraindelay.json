@@ -1,4 +1,8 @@
 {"changes": [
+  {"version": 3, "date": "2026-12-16", "items": [
+    "On fx train's wagons each wagon keeps its own values: delay, freq, random, spread, reverse and SNAP or FINE.",
+    "On a wagon the pitch knob moves a semitone a detent in SNAP and a cent in FINE, as on a sound."
+  ]},
   {"version": 2, "date": "2026-12-08", "items": [
     "Pitch in SNAP: one detent of the blue knob is one semitone, so every step from -24 to +24 is reachable.",
     "+5, +7 and +12 are exact; each grain's random pitch is rounded to whole semitones too.",

@@ -125,8 +125,8 @@ times feedback.
   random pitch is rounded to whole semitones too. A press of the 1st knob switches to **fine** (the page shows
   `PITCH FINE` and the pitch to the cent, `+7.03`): one detent is one cent, and the pitch plays as set. Another press
   goes back to snap, which rounds the pitch to the nearest semitone. The mode is kept with the sound. Sounds saved with
-  version 1 open in snap, so a pitch between two semitones plays the nearest one. On fx train's wagons the knob moves
-  as before (the unit's steps) and the pitch plays in snap.
+  version 1 open in snap, so a pitch between two semitones plays the nearest one. On fx train's wagons (version 3) the
+  knob moves the same way, and each wagon keeps its own snap or fine and its shift values.
 - A press of the 2nd knob sets spray to 0, the 3rd and 4th put feedback and mix back to the start.
 - With shift, a press of the 1st, 2nd or 3rd knob puts delay, freq or random back to the start.
 - Shift and a press of the 4th knob toggles **reverse**: every grain is read backward. The page shows `rev`.

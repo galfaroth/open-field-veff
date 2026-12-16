@@ -85,12 +85,18 @@ static inline int held(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi
 
 // ---------------------------------------------------------------- the values past the four knobs
 // Kept by place (0..15 a sound's slot, 16 the master), written by the frame function, read by process: single words.
-// A place run inside another pack (fx train's wagons) plays the start values.
-static volatile int extra[PLACES][EXTRAS];
-static volatile u32 extra_ready;                                       // bit n: place n's values were read
+// Each wagon instance of the effect (place OP1F_PLACE_HOSTED + n) keeps its own values too, in slots PLACES..,
+// saved as one short member "e" (two hex digits a value, +128) in the wagon's kept text.
+enum { HOSTED_N = 64, SLOTS = PLACES + HOSTED_N, SLOT_WORDS = (SLOTS + 31) / 32 };
+static inline u32 slot_of(u32 place) { return place < (u32)PLACES ? place : place - (u32)OP1F_PLACE_HOSTED < (u32)HOSTED_N ? (u32)PLACES + place - (u32)OP1F_PLACE_HOSTED : (u32)SLOTS; }
+static inline u32 bit_of(const volatile u32* m, u32 s) { return m[s >> 5] >> (s & 31u) & 1u; }
+static inline void bit_on(volatile u32* m, u32 s) { m[s >> 5] |= 1u << (s & 31u); }
+static inline void bit_off(volatile u32* m, u32 s) { m[s >> 5] &= ~(1u << (s & 31u)); }
+static volatile int extra[SLOTS][EXTRAS];
+static volatile u32 extra_ready[SLOT_WORDS];                           // bit n: slot n's values were read
 
 static inline const volatile int* extras_of(u32 place) {
-    return place < (u32)PLACES && (extra_ready >> place & 1u) ? extra[place] : 0;
+    const u32 s = slot_of(place); return s < (u32)SLOTS && bit_of(extra_ready, s) ? extra[s] : 0;
 }
 
 // ---------------------------------------------------------------- the sound (audio thread)
@@ -357,7 +363,7 @@ extern "C" void veffgraindelay_reset(unsigned place, void* state) {
 
 // ---------------------------------------------------------------- told by the base (display thread): single words
 static volatile u32 shown_where, shown_how;
-static volatile u32 reread;                                            // bit n: read place n's kept values again
+static volatile u32 reread[SLOT_WORDS];                                // bit n: read slot n's kept values again
 
 extern "C" void veffgraindelay_shown(unsigned where, unsigned how) OP1F_NAMED("veffgraindelay_shown");
 extern "C" void veffgraindelay_shown(unsigned where, unsigned how) { shown_where = where; shown_how = how; }
@@ -366,14 +372,15 @@ static u32 place_of(unsigned where, unsigned which) {
     if (where == (unsigned)OP1F_KEEP_SYNTH) return which & 7u;
     if (where == (unsigned)OP1F_KEEP_DRUM) return 8u + (which & 7u);
     if (where == (unsigned)OP1F_KEEP_MASTER) return 16u;
-    return 32u;
+    if (where == (unsigned)OP1F_KEEP_HOSTED) return (u32)OP1F_PLACE_HOSTED + which;
+    return 0xffffffffu;
 }
 
 extern "C" void veffgraindelay_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("veffgraindelay_changed");
 extern "C" void veffgraindelay_changed(unsigned where, unsigned which, unsigned how) {
     (void)how;
     const u32 p = place_of(where, which);
-    if (p < (u32)PLACES) reread |= 1u << p;
+    { const u32 s = slot_of(p); if (s < (u32)SLOTS) bit_on(reread, s); }
 }
 
 // ---------------------------------------------------------------- the keys (input thread): single words
@@ -389,8 +396,8 @@ extern "C" int veffgraindelay_input(const Op1fInput* e) {
         if (steps) pending_turn[e->key] += steps;
         return 1;
     }
-    if (e->what == (u32)OP1F_TURN && e->key == 0 && !e->shift && shown_where < (u32)PLACES) {   // PITCH: a semitone (SNAP)
-                                                                       // or a cent (FINE) a detent; a wagon's goes to the unit
+    if (e->what == (u32)OP1F_TURN && e->key == 0 && !e->shift && slot_of(shown_where) < (u32)SLOTS) {   // PITCH: a semitone
+                                                                       // (SNAP) or a cent (FINE) a detent, on a wagon too
         const int steps = e->turn >> 10;
         if (steps) pending_pitch += steps;
         return 1;
@@ -452,12 +459,28 @@ static int read_member(const char* t, char name, int* out) {
 static void where_of(u32 p, unsigned* where, unsigned* which) {
     if (p < 8u) { *where = OP1F_KEEP_SYNTH; *which = p; }
     else if (p < 16u) { *where = OP1F_KEEP_DRUM; *which = p - 8u; }
-    else { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else if (p == 16u) { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else { *where = OP1F_KEEP_HOSTED; *which = p - (u32)PLACES; }
 }
 
 static const char NAMES[EXTRAS] = { 'd', 'f', 'r', 's', 'x', 'q' };
 
 static void extras_read(u32 p) {
+    if (p >= (u32)PLACES) {                                            // a wagon's: {"e":"<2 hex a value>"}
+        char t[48];
+        extras_start(p);
+        if (op1f_value_get(&op1f_card_veffgraindelay, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t, sizeof t) > 0) {
+            const char* q = t; while (*q && *q != '"') ++q; if (*q) ++q;
+            for (int k = 0; k < EXTRAS; ++k) {
+                int v = 0, ok = 1;
+                for (int d = 0; d < 2; ++d) { const char c = q[d]; v = v * 16 + (c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : (ok = 0)); }
+                if (!ok) break;
+                extra[p][k] = held(v - 128, 0, EXTRA_MOST[k]); q += 2;
+            }
+        }
+        bit_on(extra_ready, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96];
@@ -466,12 +489,20 @@ static void extras_read(u32 p) {
         text[sizeof text - 1] = 0;
         for (int k = 0; k < EXTRAS; ++k) { int v; if (read_member(text, NAMES[k], &v)) extra[p][k] = held(v, 0, EXTRA_MOST[k]); }
     }
-    extra_ready |= 1u << p;
+    bit_on(extra_ready, p);
 }
 
-static u32 unsaved;                                                    // bit n: place n's values to be written
+static u32 unsaved[SLOT_WORDS];                                        // bit n: slot n's values to be written
 
 static void extras_write(u32 p) {
+    if (p >= (u32)PLACES) {
+        static const char HEX[] = "0123456789abcdef";
+        char t[48], * q = t; *q++ = '"';
+        for (int k = 0; k < EXTRAS; ++k) { const u32 v = (u32)(extra[p][k] + 128) & 255u; *q++ = HEX[v >> 4]; *q++ = HEX[v & 15u]; }
+        *q++ = '"'; *q = 0;
+        if (op1f_value_set(&op1f_card_veffgraindelay, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t) == 0) bit_off(unsaved, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96], * q = text;
@@ -481,7 +512,7 @@ static void extras_write(u32 p) {
     q = put(q, ",\"s\":"); q = put_number(q, extra[p][E_SPREAD]);
     q = put(q, ",\"v\":1,\"x\":"); q = put_number(q, extra[p][E_REVERSE]);
     q = put(q, ",\"q\":"); q = put_number(q, extra[p][E_SNAP]); put(q, "}");
-    if (op1f_value_set(&op1f_card_veffgraindelay, where, which, KEY, text) == 0) unsaved &= ~(1u << p);   // else again next frame
+    if (op1f_value_set(&op1f_card_veffgraindelay, where, which, KEY, text) == 0) bit_off(unsaved, p);   // else again next frame
 }
 
 // ---------------------------------------------------------------- the page: the common Veff page (veff_ui.h)
@@ -606,7 +637,7 @@ static void paint(void* canvas, u32 where, int shift, int on, u32 period) {
     int v[4];
     for (u32 i = 0; i < 4u; ++i) if (op1f_param_heard(&op1f_card_veffgraindelay, ASK_EFFECT, where, i, &v[i]) != 0) v[i] = VALUE_START[i];
     int x[EXTRAS];
-    for (int k = 0; k < EXTRAS; ++k) x[k] = where < (u32)PLACES ? extra[where][k] : EXTRA_START[k];
+    for (int k = 0; k < EXTRAS; ++k) x[k] = slot_of(where) < (u32)SLOTS ? extra[slot_of(where)][k] : EXTRA_START[k];
     veffui::Column col[4];
     char (*t)[16] = f.line;
     if (!shift) {
@@ -646,49 +677,52 @@ extern "C" void veffgraindelay_frame(const Op1fFrame* now) {
     }
     if (!f.asked) {
         f.asked = 1;
-        for (u32 p = 0; p < (u32)PLACES; ++p) extras_start(p);
+        for (u32 p = 0; p < (u32)SLOTS; ++p) extras_start(p);
+        for (u32 p = (u32)PLACES; p < (u32)SLOTS; ++p) bit_on(extra_ready, p);   // a wagon starts at the start values
     }
     // the kept values: read again where the base said they changed, or the first time a place rides us
     const u32 riding = (u32)op1f_riding(&op1f_card_veffgraindelay, ASK_EFFECT);
-    u32 todo = reread | (riding & ~extra_ready & ((1u << PLACES) - 1u));
-    reread = 0;
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (todo >> p & 1u) extras_read(p);
+    u32 todo[SLOT_WORDS];
+    for (u32 i = 0; i < (u32)SLOT_WORDS; ++i) { todo[i] = reread[i]; reread[i] &= ~todo[i]; }
+    todo[0] |= riding & ~extra_ready[0] & ((1u << PLACES) - 1u);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(todo, p)) extras_read(p);
     // the page's own keys: shift-held turns and presses
     const u32 how = shown_how, where = shown_where;
-    {   // PITCH's turns (a sound's or the master's: a wagon's are the unit's)
+    const u32 ws = slot_of(where);
+    {   // PITCH's turns (a sound's, the master's or a wagon's)
         const int pt = pending_pitch;
         pending_pitch -= pt;
         int raw;
-        if (pt && (how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES
+        if (pt && (how & (u32)OP1F_SHOWN_UP) && ws < (u32)SLOTS
             && op1f_param_get(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_PITCH, &raw) == 0) {
-            const int snap = extra[where][E_SNAP] & 1;
+            const int snap = extra[ws][E_SNAP] & 1;
             const int now_cents = pitch_cents(raw);
             const int want = snap ? snapped(now_cents) + pt * 100 : now_cents + pt;
             op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_PITCH, pitch_value(want));
         }
     }
-    if ((how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES) {
+    if ((how & (u32)OP1F_SHOWN_UP) && ws < (u32)SLOTS) {
         for (int k = 0; k < 4; ++k) {
             const int t = pending_turn[k];
             if (!t) continue;
             pending_turn[k] -= t;
-            extra[where][k] = held(extra[where][k] + t * (k >= 2 ? 2 : 1), 0, EXTRA_MOST[k]);
-            unsaved |= 1u << where;
+            extra[ws][k] = held(extra[ws][k] + t * (k >= 2 ? 2 : 1), 0, EXTRA_MOST[k]);
+            bit_on(unsaved, ws);
         }
         const u32 clicks = pending_click;
         pending_click &= ~clicks;
-        if (clicks & 1u) { extra[where][E_SNAP] ^= 1; unsaved |= 1u << where; }
+        if (clicks & 1u) { extra[ws][E_SNAP] ^= 1; bit_on(unsaved, ws); }
 
         if (clicks & 2u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_SPRAY, 0);
         if (clicks & 4u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_FEEDBACK, VALUE_START[V_FEEDBACK]);
         if (clicks & 8u) op1f_param_set(&op1f_card_veffgraindelay, ASK_EFFECT, where, V_MIX, VALUE_START[V_MIX]);
-        for (int k = 0; k < 3; ++k) if (clicks & (16u << k)) { extra[where][k] = EXTRA_START[k]; unsaved |= 1u << where; }
-        if (clicks & 128u) { extra[where][E_REVERSE] ^= 1; unsaved |= 1u << where; }
+        for (int k = 0; k < 3; ++k) if (clicks & (16u << k)) { extra[ws][k] = EXTRA_START[k]; bit_on(unsaved, ws); }
+        if (clicks & 128u) { extra[ws][E_REVERSE] ^= 1; bit_on(unsaved, ws); }
     } else {
         for (int k = 0; k < 4; ++k) pending_turn[k] = 0;
         pending_click = 0;
     }
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (unsaved >> p & 1u) extras_write(p);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(unsaved, p)) extras_write(p);
     if (now->page == &op1f_card_veffgraindelay && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP))
         paint(now->canvas, where, now->shift != 0, !(how & (u32)OP1F_SHOWN_OFF), heard_period);
 }

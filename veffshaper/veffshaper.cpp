@@ -61,11 +61,18 @@ static inline i32 subq(i32 a, i32 b) { return __builtin_bfin_sub_fr1x32(a, b); }
 static inline int held(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // ---------------------------------------------------------------- the values past the four knobs
-static volatile int extra[PLACES][EXTRAS];
-static volatile u32 extra_ready;
+// Base 44: each wagon instance of the effect (place OP1F_PLACE_HOSTED + n) keeps its own values too, in slots
+// PLACES.., saved as one short member "e" (two hex digits a value, +128) in the wagon's kept text of 44 bytes.
+enum { HOSTED_N = 64, SLOTS = PLACES + HOSTED_N, SLOT_WORDS = (SLOTS + 31) / 32 };
+static inline u32 slot_of(u32 place) { return place < (u32)PLACES ? place : place - (u32)OP1F_PLACE_HOSTED < (u32)HOSTED_N ? (u32)PLACES + place - (u32)OP1F_PLACE_HOSTED : (u32)SLOTS; }
+static inline u32 bit_of(const volatile u32* m, u32 s) { return m[s >> 5] >> (s & 31u) & 1u; }
+static inline void bit_on(volatile u32* m, u32 s) { m[s >> 5] |= 1u << (s & 31u); }
+static inline void bit_off(volatile u32* m, u32 s) { m[s >> 5] &= ~(1u << (s & 31u)); }
+static volatile int extra[SLOTS][EXTRAS];
+static volatile u32 extra_ready[SLOT_WORDS];
 
 static inline const volatile int* extras_of(u32 place) {
-    return place < (u32)PLACES && (extra_ready >> place & 1u) ? extra[place] : 0;
+    const u32 s = slot_of(place); return s < (u32)SLOTS && bit_of(extra_ready, s) ? extra[s] : 0;
 }
 
 // ---------------------------------------------------------------- the shape (shared by the sound and the page)
@@ -127,7 +134,7 @@ extern "C" void veffshaper_process(const Op1fEffectBlock* now) {
     if (now->fresh) { st.ready = 0; st.mix = 0; }
     {
         const u32 sw = shown_where, pl = now->place;
-        if (pl == sw || (pl >= 32u && sw >= 32u)) {
+        if (pl == sw) {
             const u32 fr = now->frames > (u32)BLOCK ? (u32)BLOCK : now->frames;
             const int* in = now->left;
             u32 w = wave_at;
@@ -183,7 +190,7 @@ extern "C" void veffshaper_reset(unsigned place, void* state) {
 }
 
 // ---------------------------------------------------------------- told by the base (display thread)
-static volatile u32 reread;
+static volatile u32 reread[SLOT_WORDS];
 
 extern "C" void veffshaper_shown(unsigned where, unsigned how) OP1F_NAMED("veffshaper_shown");
 extern "C" void veffshaper_shown(unsigned where, unsigned how) { shown_where = where; shown_how = how; }
@@ -192,14 +199,15 @@ static u32 place_of(unsigned where, unsigned which) {
     if (where == (unsigned)OP1F_KEEP_SYNTH) return which & 7u;
     if (where == (unsigned)OP1F_KEEP_DRUM) return 8u + (which & 7u);
     if (where == (unsigned)OP1F_KEEP_MASTER) return 16u;
-    return 32u;
+    if (where == (unsigned)OP1F_KEEP_HOSTED) return (u32)OP1F_PLACE_HOSTED + which;
+    return 0xffffffffu;
 }
 
 extern "C" void veffshaper_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("veffshaper_changed");
 extern "C" void veffshaper_changed(unsigned where, unsigned which, unsigned how) {
     (void)how;
     const u32 p = place_of(where, which);
-    if (p < (u32)PLACES) reread |= 1u << p;
+    { const u32 s = slot_of(p); if (s < (u32)SLOTS) bit_on(reread, s); }
 }
 
 // ---------------------------------------------------------------- the keys (input thread)
@@ -254,24 +262,48 @@ static int read_member(const char* t, char name, int* out) {
 static void where_of(u32 p, unsigned* where, unsigned* which) {
     if (p < 8u) { *where = OP1F_KEEP_SYNTH; *which = p; }
     else if (p < 16u) { *where = OP1F_KEEP_DRUM; *which = p - 8u; }
-    else { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else if (p == 16u) { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else { *where = OP1F_KEEP_HOSTED; *which = p - (u32)PLACES; }
 }
 
 static const char NAMES[EXTRAS] = { 'l', 'd', 'p', 'o' };
 
 static void extras_read(u32 p) {
+    if (p >= (u32)PLACES) {                                            // a wagon's: {"e":"<2 hex a value>"}
+        char t[48];
+        extras_start(p);
+        if (op1f_value_get(&op1f_card_veffshaper, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t, sizeof t) > 0) {
+            const char* q = t; while (*q && *q != '"') ++q; if (*q) ++q;
+            for (int k = 0; k < EXTRAS; ++k) {
+                int v = 0, ok = 1;
+                for (int d = 0; d < 2; ++d) { const char c = q[d]; v = v * 16 + (c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : (ok = 0)); }
+                if (!ok) break;
+                extra[p][k] = held(v - 128, 0, EXTRA_MOST[k]); q += 2;
+            }
+        }
+        bit_on(extra_ready, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96];
     extras_start(p);
     if (op1f_value_get(&op1f_card_veffshaper, where, which, KEY, text, sizeof text) > 0)
         for (int k = 0; k < EXTRAS; ++k) { int v; if (read_member(text, NAMES[k], &v)) extra[p][k] = held(v, 0, EXTRA_MOST[k]); }
-    extra_ready |= 1u << p;
+    bit_on(extra_ready, p);
 }
 
-static u32 unsaved;
+static u32 unsaved[SLOT_WORDS];
 
 static void extras_write(u32 p) {
+    if (p >= (u32)PLACES) {
+        static const char HEX[] = "0123456789abcdef";
+        char t[48], * q = t; *q++ = '"';
+        for (int k = 0; k < EXTRAS; ++k) { const u32 v = (u32)(extra[p][k] + 128) & 255u; *q++ = HEX[v >> 4]; *q++ = HEX[v & 15u]; }
+        *q++ = '"'; *q = 0;
+        if (op1f_value_set(&op1f_card_veffshaper, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t) == 0) bit_off(unsaved, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[96], * q = text;
@@ -280,7 +312,7 @@ static void extras_write(u32 p) {
     q = put(q, ",\"o\":"); q = put_number(q, extra[p][E_OUTPUT]);
     q = put(q, ",\"p\":"); q = put_number(q, extra[p][E_PERIOD]);
     put(q, ",\"v\":1}");
-    if (op1f_value_set(&op1f_card_veffshaper, where, which, KEY, text) == 0) unsaved &= ~(1u << p);
+    if (op1f_value_set(&op1f_card_veffshaper, where, which, KEY, text) == 0) bit_off(unsaved, p);
 }
 
 // ---- the page: the common Veff page (veff_ui.h), with the shaped wave as the picture: the input sine (pink edge),
@@ -316,7 +348,7 @@ static void paint(void* canvas, u32 where, u32 how, int shift) {
     int v[4];
     for (u32 i = 0; i < 4u; ++i) if (op1f_param_heard(&op1f_card_veffshaper, ASK_EFFECT, where, i, &v[i]) != 0) v[i] = i == 3 ? 100 : 0;
     int x[EXTRAS];
-    for (int k = 0; k < EXTRAS; ++k) x[k] = where < (u32)PLACES ? extra[where][k] : EXTRA_START[k];
+    for (int k = 0; k < EXTRAS; ++k) x[k] = slot_of(where) < (u32)SLOTS ? extra[slot_of(where)][k] : EXTRA_START[k];
     static char texts[4][16];
     veffui::Column col[4];
     for (int c = 0; c < 4; ++c) {
@@ -406,34 +438,36 @@ extern "C" void veffshaper_frame(const Op1fFrame* now) {
     }
     if (!f.asked) {
         f.asked = 1;
-        for (u32 p = 0; p < (u32)PLACES; ++p) extras_start(p);
+        { for (u32 p = 0; p < (u32)SLOTS; ++p) extras_start(p); for (u32 p = (u32)PLACES; p < (u32)SLOTS; ++p) bit_on(extra_ready, p); }
         op1f_log(3, LOG_FILE, 1, "veffshaper: ready");
     }
     const u32 riding = (u32)op1f_riding(&op1f_card_veffshaper, ASK_EFFECT);
-    u32 todo = reread | (riding & ~extra_ready & ((1u << PLACES) - 1u));
-    reread = 0;
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (todo >> p & 1u) extras_read(p);
+    u32 todo[SLOT_WORDS];
+    for (u32 i = 0; i < (u32)SLOT_WORDS; ++i) { todo[i] = reread[i]; reread[i] &= ~todo[i]; }
+    todo[0] |= riding & ~extra_ready[0] & ((1u << PLACES) - 1u);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(todo, p)) extras_read(p);
     const u32 how = shown_how, where = shown_where;
-    if ((how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES) {
+    const u32 ws = slot_of(where);
+    if ((how & (u32)OP1F_SHOWN_UP) && ws < (u32)SLOTS) {
         for (int k = 0; k < 4; ++k) {
             const int t = pending_turn[k];
             if (!t) continue;
             pending_turn[k] -= t;
-            extra[where][k] = held(extra[where][k] + t, 0, EXTRA_MOST[k]);
-            unsaved |= 1u << where;
+            extra[ws][k] = held(extra[ws][k] + t, 0, EXTRA_MOST[k]);
+            bit_on(unsaved, ws);
         }
         const u32 clicks = pending_click;
         pending_click &= ~clicks;
         static const int PRESSED[4] = { 50, 0, 0, 100 };               // drive 0 db, curve 0, depth 0, mix 100
         for (int k = 0; k < 4; ++k) {
             if (clicks >> k & 1u) op1f_param_set(&op1f_card_veffshaper, ASK_EFFECT, where, (unsigned)k, PRESSED[k]);
-            if (clicks >> (4 + k) & 1u) { extra[where][k] = EXTRA_START[k]; unsaved |= 1u << where; }
+            if (clicks >> (4 + k) & 1u) { extra[ws][k] = EXTRA_START[k]; bit_on(unsaved, ws); }
         }
     } else {
         for (int k = 0; k < 4; ++k) pending_turn[k] = 0;
         pending_click = 0;
     }
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (unsaved >> p & 1u) extras_write(p);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(unsaved, p)) extras_write(p);
     if (now->page == &op1f_card_veffshaper && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP))
         paint(now->canvas, where, how, now->shift != 0);
 }

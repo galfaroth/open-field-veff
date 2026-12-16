@@ -9,7 +9,7 @@
 .global op1f_art_veffrrrr
 .type op1f_art_veffrrrr, STT_OBJECT
 op1f_art_veffrrrr:
-    .long 0x31545241, 1, 134, 6
+    .long 0x31545241, 1, 134, 7
     .ascii "veffrrrr"
     .fill 8, 1, 0
 .global op1f_art_veffrrrr_path

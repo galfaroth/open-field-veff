@@ -57,4 +57,4 @@ switches **reverse**: every grain reads backward, and the page shows **rev**.
 
 - A grain pitched up starts further back so it never passes the write place: with pitch up, the echo comes a little later than the delay.
 - The shortest delay is 2.9 ms.
-- On fx train's wagons the pitch knob moves in the unit's own steps, and the pitch plays in snap.
+- On fx train's wagons the pitch knob moves as it does on a sound, and each wagon keeps its own snap or fine and its shift values.

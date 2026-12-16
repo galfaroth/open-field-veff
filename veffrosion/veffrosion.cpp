@@ -65,10 +65,17 @@ static inline i32 shl_held(i32 x, int sh) {                            // x << s
 }
 
 // ---------------------------------------------------------------- the values past the four knobs
-static volatile int extra[PLACES][EXTRAS];
-static volatile u32 extra_ready;
+// Each wagon instance of the effect (place OP1F_PLACE_HOSTED + n) keeps its own values too, in slots PLACES..,
+// saved as one short member "e" (two hex digits a value, +128) in the wagon's kept text.
+enum { HOSTED_N = 64, SLOTS = PLACES + HOSTED_N, SLOT_WORDS = (SLOTS + 31) / 32 };
+static inline u32 slot_of(u32 place) { return place < (u32)PLACES ? place : place - (u32)OP1F_PLACE_HOSTED < (u32)HOSTED_N ? (u32)PLACES + place - (u32)OP1F_PLACE_HOSTED : (u32)SLOTS; }
+static inline u32 bit_of(const volatile u32* m, u32 s) { return m[s >> 5] >> (s & 31u) & 1u; }
+static inline void bit_on(volatile u32* m, u32 s) { m[s >> 5] |= 1u << (s & 31u); }
+static inline void bit_off(volatile u32* m, u32 s) { m[s >> 5] &= ~(1u << (s & 31u)); }
+static volatile int extra[SLOTS][EXTRAS];
+static volatile u32 extra_ready[SLOT_WORDS];
 static inline const volatile int* extras_of(u32 place) {
-    return place < (u32)PLACES && (extra_ready >> place & 1u) ? extra[place] : 0;
+    const u32 s = slot_of(place); return s < (u32)SLOTS && bit_of(extra_ready, s) ? extra[s] : 0;
 }
 
 // ---------------------------------------------------------------- told by the base (display thread)
@@ -189,7 +196,7 @@ extern "C" void veffrosion_reset(unsigned place, void* state) {
     if (state) clear(*(State*)state);
 }
 
-static volatile u32 reread;
+static volatile u32 reread[SLOT_WORDS];
 
 extern "C" void veffrosion_shown(unsigned where, unsigned how) OP1F_NAMED("veffrosion_shown");
 extern "C" void veffrosion_shown(unsigned where, unsigned how) { shown_where = where; shown_how = how; }
@@ -198,14 +205,15 @@ static u32 place_of(unsigned where, unsigned which) {
     if (where == (unsigned)OP1F_KEEP_SYNTH) return which & 7u;
     if (where == (unsigned)OP1F_KEEP_DRUM) return 8u + (which & 7u);
     if (where == (unsigned)OP1F_KEEP_MASTER) return 16u;
-    return 32u;
+    if (where == (unsigned)OP1F_KEEP_HOSTED) return (u32)OP1F_PLACE_HOSTED + which;
+    return 0xffffffffu;
 }
 
 extern "C" void veffrosion_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("veffrosion_changed");
 extern "C" void veffrosion_changed(unsigned where, unsigned which, unsigned how) {
     (void)how;
     const u32 p = place_of(where, which);
-    if (p < (u32)PLACES) reread |= 1u << p;
+    { const u32 s = slot_of(p); if (s < (u32)SLOTS) bit_on(reread, s); }
 }
 
 // ---------------------------------------------------------------- the keys (input thread)
@@ -259,10 +267,26 @@ static int read_member(const char* t, char name, int* out) {           // our ow
 static void where_of(u32 p, unsigned* where, unsigned* which) {
     if (p < 8u) { *where = OP1F_KEEP_SYNTH; *which = p; }
     else if (p < 16u) { *where = OP1F_KEEP_DRUM; *which = p - 8u; }
-    else { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else if (p == 16u) { *where = OP1F_KEEP_MASTER; *which = 0; }
+    else { *where = OP1F_KEEP_HOSTED; *which = p - (u32)PLACES; }
 }
 
 static void extras_read(u32 p) {
+    if (p >= (u32)PLACES) {                                            // a wagon's: {"e":"<2 hex a value>"}
+        char t[48];
+        extras_start(p);
+        if (op1f_value_get(&op1f_card_veffrosion, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t, sizeof t) > 0) {
+            const char* q = t; while (*q && *q != '"') ++q; if (*q) ++q;
+            for (int k = 0; k < EXTRAS; ++k) {
+                int v = 0, ok = 1;
+                for (int d = 0; d < 2; ++d) { const char c = q[d]; v = v * 16 + (c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : (ok = 0)); }
+                if (!ok) break;
+                extra[p][k] = held(v - 128, 0, EXTRA_MOST[k]); q += 2;
+            }
+        }
+        bit_on(extra_ready, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[64];
@@ -271,19 +295,27 @@ static void extras_read(u32 p) {
         static const char NAMES[EXTRAS] = { 'm', 't' };
         for (int k = 0; k < EXTRAS; ++k) { int v; if (read_member(text, NAMES[k], &v)) extra[p][k] = held(v, 0, EXTRA_MOST[k]); }
     }
-    extra_ready |= 1u << p;
+    bit_on(extra_ready, p);
 }
 
-static u32 unsaved;
+static u32 unsaved[SLOT_WORDS];
 
 static void extras_write(u32 p) {
+    if (p >= (u32)PLACES) {
+        static const char HEX[] = "0123456789abcdef";
+        char t[48], * q = t; *q++ = '"';
+        for (int k = 0; k < EXTRAS; ++k) { const u32 v = (u32)(extra[p][k] + 128) & 255u; *q++ = HEX[v >> 4]; *q++ = HEX[v & 15u]; }
+        *q++ = '"'; *q = 0;
+        if (op1f_value_set(&op1f_card_veffrosion, OP1F_KEEP_HOSTED, p - (u32)PLACES, "e", t) == 0) bit_off(unsaved, p);
+        return;
+    }
     unsigned where, which;
     where_of(p, &where, &which);
     char text[64], * q = text;
     q = put(q, "{\"m\":"); q = put_number(q, extra[p][E_MODE]);
     q = put(q, ",\"t\":"); q = put_number(q, extra[p][E_TONE]);
     put(q, ",\"v\":1}");
-    if (op1f_value_set(&op1f_card_veffrosion, where, which, KEY, text) == 0) unsaved &= ~(1u << p);
+    if (op1f_value_set(&op1f_card_veffrosion, where, which, KEY, text) == 0) bit_off(unsaved, p);
 }
 
 // ---------------------------------------------------------------- the page (display thread): veff_ui.h's common page
@@ -319,8 +351,9 @@ static void paint(void* canvas, u32 where, u32 how, int shift) {
             col[i].value = texts[i];
         }
     } else {
-        const int mode = held(where < (u32)PLACES ? extra[where][E_MODE] : EXTRA_START[E_MODE], 0, 2);
-        const int tone = held(where < (u32)PLACES ? extra[where][E_TONE] : EXTRA_START[E_TONE], 0, 100);
+        const u32 ws = slot_of(where);
+        const int mode = held(ws < (u32)SLOTS ? extra[ws][E_MODE] : EXTRA_START[E_MODE], 0, 2);
+        const int tone = held(ws < (u32)SLOTS ? extra[ws][E_TONE] : EXTRA_START[E_TONE], 0, 100);
         col[0].label = "MODE"; col[0].value = MODE_NAMES[mode]; col[0].frac = mode << 9;
         put_pct(texts[1], tone);
         col[1].label = "TONE"; col[1].value = texts[1]; col[1].frac = (tone * 2622) >> 8;
@@ -367,8 +400,9 @@ static void paint_picture(void* canvas, u32 where) {
     for (int i = 0; i < 4; ++i) { int x; if (op1f_param_heard(&op1f_card_veffrosion, ASK_EFFECT, where, (unsigned)i, &x) == 0) v[i] = x; }
     const int fi = held(v[V_FREQ], 0, FREQ_STEPS - 1), wp = held(v[V_WIDTH], 0, 100);
     const int ap = held(v[V_AMOUNT], 0, 100), mp = held(v[V_MIX], 0, 100);
-    const int mode = held(where < (u32)PLACES ? extra[where][E_MODE] : EXTRA_START[E_MODE], 0, 2);
-    const int tone = held(where < (u32)PLACES ? extra[where][E_TONE] : EXTRA_START[E_TONE], 0, 100);
+    const u32 ws = slot_of(where);
+    const int mode = held(ws < (u32)SLOTS ? extra[ws][E_MODE] : EXTRA_START[E_MODE], 0, 2);
+    const int tone = held(ws < (u32)SLOTS ? extra[ws][E_TONE] : EXTRA_START[E_TONE], 0, 100);
     const int t = (int)tick;
     const int cx = 48 + ((fi * 384) >> 7);                             // FREQ's place: x 48 .. 432
     const u32 inv = divide(65536u, (u32)(12 + ((wp * 160) >> 8))); // 256 / breadth (12 .. 74 px)
@@ -411,20 +445,26 @@ extern "C" void veffrosion_frame(const Op1fFrame* now) {
         if (!page_tried) { page_tried = 1; page_doc = op1f_picture(&op1f_card_veffrosion, "veffrosionpage.svg"); }
         if (page_doc && !page_stood) page_stood = (u32)op1f_page_stand_in(&op1f_card_veffrosion, ASK_EFFECT, page_doc);
     }
-    if (!asked) { asked = 1; for (u32 p = 0; p < (u32)PLACES; ++p) extras_start(p); }
+    if (!asked) {
+        asked = 1;
+        for (u32 p = 0; p < (u32)SLOTS; ++p) extras_start(p);
+        for (u32 p = (u32)PLACES; p < (u32)SLOTS; ++p) bit_on(extra_ready, p);   // a wagon starts at the start values
+    }
     const u32 riding = (u32)op1f_riding(&op1f_card_veffrosion, ASK_EFFECT);
-    const u32 todo = reread | (riding & ~extra_ready & ((1u << PLACES) - 1u));
-    reread = 0;
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (todo >> p & 1u) extras_read(p);
+    u32 todo[SLOT_WORDS];
+    for (u32 i = 0; i < (u32)SLOT_WORDS; ++i) { todo[i] = reread[i]; reread[i] &= ~todo[i]; }
+    todo[0] |= riding & ~extra_ready[0] & ((1u << PLACES) - 1u);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(todo, p)) extras_read(p);
     const u32 how = shown_how, where = shown_where;
-    if ((how & (u32)OP1F_SHOWN_UP) && where < (u32)PLACES) {
+    const u32 ws = slot_of(where);
+    if ((how & (u32)OP1F_SHOWN_UP) && ws < (u32)SLOTS) {
         static const int STEP[EXTRAS] = { 1, 2 };
         for (int k = 0; k < EXTRAS; ++k) {
             const int t = pending_turn[k];
             if (!t) continue;
             pending_turn[k] -= t;
-            extra[where][k] = held(extra[where][k] + t * STEP[k], 0, EXTRA_MOST[k]);
-            unsaved |= 1u << where;
+            extra[ws][k] = held(extra[ws][k] + t * STEP[k], 0, EXTRA_MOST[k]);
+            bit_on(unsaved, ws);
         }
         const u32 clicks = pending_click;
         pending_click &= ~clicks;
@@ -434,7 +474,7 @@ extern "C" void veffrosion_frame(const Op1fFrame* now) {
         pending_turn[0] = pending_turn[1] = 0;
         pending_click = 0;
     }
-    for (u32 p = 0; p < (u32)PLACES; ++p) if (unsaved >> p & 1u) extras_write(p);
+    for (u32 p = 0; p < (u32)SLOTS; ++p) if (bit_of(unsaved, p)) extras_write(p);
     if (now->page == &op1f_card_veffrosion && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP))
         paint(now->canvas, where, how, now->shift != 0);
 }

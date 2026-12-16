@@ -77,7 +77,7 @@ struct Runner {
         mem = std::calloc(1, STATE_BYTES);
         std::memcpy(values, s.v, sizeof values);
         for (int k = 0; k < EXTRAS; ++k) extra[0][k] = s.x[k];
-        extra_ready |= 1u;
+        bit_on(extra_ready, 0);
         veffgraindelay_reset(0, mem);
     }
     ~Runner() { std::free(mem); }

@@ -9,7 +9,7 @@
 .global op1f_art_veffgraindelay
 .type op1f_art_veffgraindelay, STT_OBJECT
 op1f_art_veffgraindelay:
-    .long 0x31545241, 1, 134, 2
+    .long 0x31545241, 1, 134, 3
     .ascii "veffgraindelay"
     .fill 2, 1, 0
 .global op1f_art_veffgraindelay_path

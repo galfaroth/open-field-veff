@@ -9,7 +9,7 @@
 .global op1f_art_veffurator
 .type op1f_art_veffurator, STT_OBJECT
 op1f_art_veffurator:
-    .long 0x31545241, 1, 134, 8
+    .long 0x31545241, 1, 134, 9
     .ascii "veffurator"
     .fill 6, 1, 0
 .global op1f_art_veffurator_path
